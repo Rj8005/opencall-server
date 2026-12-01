@@ -615,21 +615,17 @@ button.cbtn { padding: 0; font-family: inherit; line-height: 1; cursor: pointer;
 <audio id="remote-audio" autoplay playsinline></audio>
 
 <script src="/ocp-secure.js"></script>
+<script src="/ocp-turn.js"></script>
 <script>
 // ── Config ──────────────────────────────────────────────────────
 const SERVER = 'https://signal.opencall.space';
 const WS_URL = 'wss://signal.opencall.space';
 
-const RTC_CFG = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'turn:node.opencall.space:3478', username: 'ocp', credential: 'opencall2026' }
-  ]
-};
-console.log('[WRTC] RTC_CFG iceServers:', JSON.stringify(RTC_CFG.iceServers),
-  '| turn entries:', RTC_CFG.iceServers.filter(s => s.urls.startsWith('turn:')).length,
-  '| has credential:', RTC_CFG.iceServers.some(s => s.credential));
+// No hardcoded TURN credential: ocp-turn.js fills RTC_CFG.iceServers with a short-lived one
+// (signed request), falling back to STUN only.
+const RTC_CFG = { iceServers: [] };
+let _turnReady = Promise.resolve(false);
+console.log('[WRTC] RTC_CFG ice servers:', RTC_CFG.iceServers.length, '(TURN is fetched, not hardcoded)');
 
 // ── Identity (silent — no onboarding UI, never blocks join flow) ─
 const OCP_KEY_STORAGE = 'ocp_identity_v1';
@@ -676,6 +672,8 @@ async function _silentLoadOrCreateIdentity() {
 }
 // Fire immediately at load — completes long before user can tap Answer
 _identityReady = _silentLoadOrCreateIdentity();
+const _turn = OcpTurn.create(RTC_CFG, async () => { await _identityReady; return myIdentity; });
+_turnReady = _identityReady.then(() => _turn.ensure(4000));
 
 // ── URL params ──────────────────────────────────────────────────
 const params     = new URLSearchParams(location.search);
@@ -1171,6 +1169,7 @@ async function handleOffer(sdp, offerCallId) {
   const isRenegotiation = pc && pc.signalingState !== 'closed';
 
   if (!isRenegotiation) {
+    await _turnReady;   // short-lived TURN credential (or STUN only)
     pc = new RTCPeerConnection(RTC_CFG);
     console.log('[WRTC] PeerConnection created | iceServers:', RTC_CFG.iceServers.length,
       '| callId:', offerCallId);

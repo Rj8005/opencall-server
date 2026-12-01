@@ -1459,6 +1459,7 @@ if (APP_EMBED) {
 <!-- IDT-DIALOUT: JsSIP WebRTC SIP client (vendored, built from jssip@3.13.8) -->
 <script src="/lib/jssip.min.js"></script>
 <script src="/ocp-secure.js"></script>
+<script src="/ocp-turn.js"></script>
 
 <script>
 // ── Service worker + push bootstrap ───────────────────────
@@ -5701,16 +5702,13 @@ const CHANNEL_CONFIG = {
 };
 
 // ── WebRTC config — STUN + TURN for mobile NAT traversal ──
-const RTC_CFG = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'turn:node.opencall.space:3478', username: 'ocp', credential: 'opencall2026' }
-  ]
-};
-console.log('[WRTC] RTC_CFG iceServers:', JSON.stringify(RTC_CFG.iceServers),
-  '| turn entries:', RTC_CFG.iceServers.filter(s => s.urls.startsWith('turn:')).length,
-  '| has credential:', RTC_CFG.iceServers.some(s => s.credential));
+// TURN credentials are never in the source: ocp-turn.js fetches short-lived ones
+// (GET node.opencall.space/turn-cred, signed) and fills RTC_CFG.iceServers in place.
+// Until then — or if the fetch fails — calls use STUN only.
+const RTC_CFG = { iceServers: [] };
+const _turn = OcpTurn.create(RTC_CFG, async () => myIdentity || await loadIdentity());
+if (!APP_EMBED) OcpSecure.ready.then(() => { if (!_needsOnboarding()) _turn.start(); });
+console.log('[WRTC] RTC_CFG ice servers:', RTC_CFG.iceServers.length, '(TURN is fetched, not hardcoded)');
 
 // ── keypad wiring ───────────────────────────────────────────
 function syncDialDisplay() {
@@ -6122,7 +6120,7 @@ async function onMessage(msg) {
         if (pc) { pc.close(); pc = null; }
         pc = new RTCPeerConnection(RTC_CFG);
         LOG.webrtc('PeerConnection created', { iceServers: RTC_CFG.iceServers.length });
-        console.log('[WRTC] sdp_offer/pc iceServers:', JSON.stringify(RTC_CFG.iceServers));
+        console.log('[WRTC] sdp_offer/pc iceServers:', RTC_CFG.iceServers.length);
 
         pc.onicecandidate = async e => {
           if (e.candidate) {
@@ -7965,6 +7963,7 @@ function doDelete() {
 }
 async function doCall() {
   _callEnding = false;
+  if (!APP_EMBED) await _turn.ensure(3000);   // no-op while the cached credential is fresh; STUN-only on failure
   const to = document.getElementById('inp-dial').value.trim();
   if (!to || to === '+') {
     showDialHint('Enter a number to call', true);
@@ -8681,7 +8680,7 @@ async function initWebRTC(isCaller) {
   console.log('[DIAG] role=' + (isCaller ? 'caller' : 'callee') + ' isVideoCall=' + isVideoCall + ' audioTracks=' + localStream.getAudioTracks().length + ' videoTracks=' + localStream.getVideoTracks().length);
 
   pc = new RTCPeerConnection(RTC_CFG);
-  console.log('[WRTC] initWebRTC iceServers:', JSON.stringify(RTC_CFG.iceServers));
+  console.log('[WRTC] initWebRTC iceServers:', RTC_CFG.iceServers.length);
 
   // Add ALL captured tracks (audio + video when isVideoCall).
   localStream.getTracks().forEach(t => {
