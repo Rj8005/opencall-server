@@ -761,6 +761,11 @@ const server = http.createServer((req, res) => {
   if (req.method === 'POST' && req.url === '/relay-log') {
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (!httpRateOk('relaylog|' + httpClientIp(req), 30, 60 * 1000)) {
+      res.writeHead(429, { 'Content-Type': 'text/plain' });
+      res.end('rate_limited');
+      return;
+    }
     let body = '';
     let tooBig = false;
     req.on('data', d => {
@@ -912,6 +917,11 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.url.startsWith('/resolve/')) {
+    if (!httpRateOk('resolve|' + httpClientIp(req), 60, 60 * 1000)) {
+      res.writeHead(429);
+      res.end(JSON.stringify({ error: 'rate_limited' }));
+      return;
+    }
     const raw  = decodeURIComponent(req.url.slice('/resolve/'.length)).trim();
     const norm = raw.replace(/^@/, '').toLowerCase();
     const entry = handles.get(norm);
