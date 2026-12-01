@@ -292,6 +292,11 @@ function makeCallId() {
 const STRICT_SIG = process.env.STRICT_SIG === '1';
 console.log('[SERVER] STRICT_SIG =', STRICT_SIG ? 'ENFORCE' : 'log-only');
 
+// Legacy SIM-bank / Android-relay bridge. Any socket could register as one without
+// authentication, so it is off unless LEGACY_RELAY=1.
+const LEGACY_RELAY = process.env.LEGACY_RELAY === '1';
+console.log('[SERVER] LEGACY_RELAY =', LEGACY_RELAY ? 'ENABLED (register_relay / register_simbank accepted)' : 'disabled (register_relay / register_simbank refused)');
+
 function sigWarn(type, ocp, what) {
   console.warn('[SIGWARN]', type, String(ocp || '').slice(0, 12), what || '');
 }
@@ -1452,6 +1457,10 @@ async function handle(ws, msg) {
     // ── REGISTER_RELAY ────────────────────────────────────────
     // Android relay app registers itself as available to bridge calls
     case "register_relay": {
+      if (!LEGACY_RELAY) {
+        sigWarn('register_relay', ws._ocp || '', 'refused: LEGACY_RELAY is off');
+        return send(ws, { type: 'error', reason: 'legacy_relay_disabled' });
+      }
       const relayId  = msg.relayId || `relay_${Math.random().toString(36).slice(2, 10)}`;
       const areaCode = msg.areaCode || null;   // e.g. "+1416"
       const country  = msg.country  || null;   // e.g. "CA"
@@ -1974,6 +1983,10 @@ async function handle(ws, msg) {
 
     // ── REGISTER_SIMBANK ──────────────────────────────────────
     case 'register_simbank': {
+      if (!LEGACY_RELAY) {
+        sigWarn('register_simbank', ws._ocp || '', 'refused: LEGACY_RELAY is off');
+        return send(ws, { type: 'error', reason: 'legacy_relay_disabled' });
+      }
       const country = msg.country;
       if (country) {
         simBankRegistry.set(country, ws);
