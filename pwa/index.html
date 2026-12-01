@@ -4369,7 +4369,7 @@ async function backupIdentity() {
       cell.style.cssText = 'background:rgba(200,245,90,.06);border:1px solid rgba(200,245,90,.18);' +
         'border-radius:8px;padding:8px 10px;display:flex;align-items:center;gap:5px;';
       cell.innerHTML = `<span style="color:var(--ui-text-muted);font-size:12px;font-family:'DM Mono',monospace;min-width:18px">${i+1}.</span>` +
-        `<strong style="color:#c8f55a;font-family:'DM Mono',monospace;font-size:13px">${w}</strong>`;
+        `<strong style="color:#c8f55a;font-family:'DM Mono',monospace;font-size:13px">${escHtml(w)}</strong>`;
       grid.appendChild(cell);
     });
     secA.appendChild(grid);
@@ -6841,14 +6841,14 @@ function showRelayChoicePanel(cId, countryLabel) {
   panel.id = 'relay-choice-panel';
   panel.innerHTML = `
     <div class="relay-choice-title">Relay found in</div>
-    <div class="relay-choice-country">${countryLabel}</div>
+    <div class="relay-choice-country">${escHtml(countryLabel)}</div>
     <div class="relay-choice-sub">How would you like to reach them?</div>
     <div class="relay-choice-btns">
-      <button class="relay-btn" onclick="useRelayCall('${cId}')">
+      <button class="relay-btn" onclick="useRelayCall('${escHtml(String(cId).replace(/[^A-Za-z0-9_-]/g, ''))}')">
         <span class="relay-btn-icon">📞</span>
         <span>Call them</span>
       </button>
-      <button class="relay-btn primary" onclick="useRelaySMS('${cId}')">
+      <button class="relay-btn primary" onclick="useRelaySMS('${escHtml(String(cId).replace(/[^A-Za-z0-9_-]/g, ''))}')">
         <span class="relay-btn-icon">💬</span>
         <span>Send SMS invite</span>
       </button>
@@ -6899,8 +6899,8 @@ function showUSSDWaitingUI(callee, country) {
   panel.innerHTML = `
     <div style="background:#1a1a1a;border:1px solid #333;border-radius:12px;padding:16px;margin:12px 0;">
       <div style="font-size:13px;color:var(--ui-text-muted);margin-bottom:8px;">USSD alert sent</div>
-      <div style="font-size:15px;color:#fff;">${callee}</div>
-      <div style="font-size:12px;color:#c8f55a;margin-top:4px;">${country} — their phone screen shows a menu</div>
+      <div style="font-size:15px;color:#fff;">${escHtml(callee)}</div>
+      <div style="font-size:12px;color:#c8f55a;margin-top:4px;">${escHtml(country)} — their phone screen shows a menu</div>
       <div style="font-size:12px;color:var(--ui-text-muted);margin-top:8px;">They press 1 to accept → call connects instantly</div>
     </div>
   `;
@@ -7451,8 +7451,8 @@ function showWaiting(e164, channel) {
   panel.innerHTML = `
     <div class="waiting-state">
       <div class="pulse-ring"></div>
-      <div class="waiting-text">Invite sent via ${cfg.label}</div>
-      <div class="waiting-sub">Waiting for ${e164} to join OpenCall…</div>
+      <div class="waiting-text">Invite sent via ${escHtml(cfg.label)}</div>
+      <div class="waiting-sub">Waiting for ${escHtml(e164)} to join OpenCall…</div>
       <button class="inv-auto-btn" onclick="showInvitePanel()" style="margin-top:8px">
         Try another way
       </button>
@@ -7643,7 +7643,7 @@ function _invShowFallback(to, inviteUrl) {
   const url        = inviteUrl || window._invLink || 'https://opencall.net/join/' + Date.now().toString(36);
   window._invLink  = url;
   window._invPhone = to;
-  const safeUrl    = url.replace(/"/g, '&quot;');
+  const safeUrl    = escHtml(url);
   const banner     = document.createElement('div');
   banner.id        = 'invite-panel';
   banner.className = 'invite-banner';
@@ -7674,7 +7674,7 @@ async function showInviteBanner(to) {
     const countryData = COUNTRY_DATA[countryCode] || null;
     const flagEmoji   = countryData ? countryData.flag : '🌍';
     const countryName = countryData ? countryData.name : 'International';
-    const safeUrl     = inviteUrl.replace(/"/g, '&quot;');
+    const safeUrl     = escHtml(inviteUrl);
 
     const panel = document.createElement('div');
     panel.id        = 'invite-panel';
@@ -7682,7 +7682,7 @@ async function showInviteBanner(to) {
     panel.innerHTML = `
       <div class="invite-header">
         <span class="red-dot">●</span>
-        <span>${to} is not on OpenCall yet</span>
+        <span>${escHtml(to)} is not on OpenCall yet</span>
       </div>
       <div class="invite-sub">Choose how to send them the join link:</div>
       <div class="invite-link-row">
@@ -10761,7 +10761,7 @@ function renderOcpThreadList() {
     const li = document.createElement('li');
     li.className = 'ocp-thread-item';
     li.innerHTML = `
-      <div class="ocp-thread-avatar">${initial}</div>
+      <div class="ocp-thread-avatar">${escHtml(initial)}</div>
       <div class="ocp-thread-body">
         <div class="ocp-thread-name">${escHtml(t.peerName || t.peerOcp?.slice(0, 20) || '?')}</div>
         <div class="ocp-thread-preview">${escHtml((preview || '').slice(0, 60))}</div>
