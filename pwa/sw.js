@@ -1,4 +1,4 @@
-const CACHE = 'ocp-v52';
+const CACHE = 'ocp-v53';
 const ASSETS = ['/lib/jssip.min.js', '/lib/ocp-crypto.js', '/manifest.json', '/ocp-identity.js', '/ocp-account.js', '/ocp-did.js', '/ocp-vault.js', '/ocp-billing.js', '/ocp-kyc.js', '/ocp-secure.js', '/ocp-turn.js', '/embed.js', '/ui.css'];
 
 self.addEventListener('install', e => {
@@ -43,6 +43,17 @@ self.addEventListener('push', event => {
       return;
     }
 
+    // A chat message is not a call: no SIP wake, no "Incoming call" notification.
+    if (data.type === 'chat_message') {
+      if (!wins.some(c => c.visibilityState === 'visible')) {
+        await self.registration.showNotification('New message', {
+          body: 'Open OpenCall to read it', tag: 'ocp-message', renotify: true,
+          data: { url: '/', kind: 'message' }
+        });
+      }
+      return;
+    }
+
     wins.forEach(c => c.postMessage({ type: 'wake_sip' }));
 
     const visible = wins.some(c => c.visibilityState === 'visible');
@@ -62,7 +73,9 @@ self.addEventListener('notificationclick', event => {
     const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
     const existing = wins[0];
     if (existing) {
-      existing.postMessage({ type: (event.notification.data && event.notification.data.kind === 'callback') ? 'open_inbox' : 'wake_sip' });
+      const kind = event.notification.data && event.notification.data.kind;
+      if (kind === 'callback') existing.postMessage({ type: 'open_inbox' });
+      else if (kind !== 'message') existing.postMessage({ type: 'wake_sip' });
       if ('focus' in existing) await existing.focus();
     } else {
       await clients.openWindow(event.notification.data?.url || '/');
