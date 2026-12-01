@@ -356,6 +356,14 @@ async function verifySignature(msg) {
     return true;
   }
   try {
+    // An OCP address IS the raw Ed25519 public key: verify against it directly.
+    // (The signed text is the message without its signature, as JSON.)
+    if (/^ocp:[0-9a-f]{64}$/i.test(msg.from)) {
+      const rawCopy = { ...msg };
+      delete rawCopy.signature;
+      if (await verifyRawSig(msg.from, JSON.stringify(rawCopy), msg.signature)) return true;
+      if (STRICT_SIG) return false;          // log-only: fall through to the legacy check below
+    }
     const senderMeta = [...metadata.values()].find(
       m => m.ocpAddress === msg.from
     );
@@ -1135,6 +1143,18 @@ async function handle(ws, msg) {
   }
 
   log("↓", msg.type);   // type only: message bodies are never logged
+
+  // After a verified register, every message from this socket must carry a
+  // signature made by the proven key. Log-only unless STRICT_SIG=1.
+  if (ws._proven && !isExemptSocket(ws) && msg.type !== 'register') {
+    if (!msg.signature) {
+      sigWarnOnce(ws, msg.type, ws._ocp, 'unsigned message from a registered socket');
+      if (STRICT_SIG) return;
+    } else if (msg.from !== ws._ocp) {
+      sigWarnOnce(ws, msg.type, ws._ocp, 'message "from" differs from the proven key');
+      if (STRICT_SIG) return;
+    }
+  }
 
   const sigValid = await verifySignature(msg);
   if (!sigValid) {

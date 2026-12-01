@@ -10597,14 +10597,14 @@ function sendSms() {
     addSmsSystem('Not connected — message not sent');
     return;
   }
-  ws.send(JSON.stringify({
+  wsSend({
     type:     'sms_send',
     to:       activeSmsThread.to,
     text,
     country:  activeSmsThread.country,
     threadId: activeSmsThread.threadId,
     msgId
-  }));
+  });
 }
 
 function addSmsBubble(dir, text, msgId, status) {
