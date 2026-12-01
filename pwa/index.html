@@ -1458,6 +1458,7 @@ if (APP_EMBED) {
 
 <!-- IDT-DIALOUT: JsSIP WebRTC SIP client (vendored, built from jssip@3.13.8) -->
 <script src="/lib/jssip.min.js"></script>
+<script src="/ocp-secure.js"></script>
 
 <script>
 // ── Service worker + push bootstrap ───────────────────────
@@ -1595,21 +1596,19 @@ function reconnectAndRejoin() {
 const OCP_KEY_STORAGE = 'ocp_identity_v1';
 
 async function saveIdentity(identity) {
-  localStorage.setItem(OCP_KEY_STORAGE, JSON.stringify(identity));
+  await OcpSecure.setIdentity(identity);   // AES-GCM under a non-extractable IndexedDB key (ocp-secure.js)
   console.log('[OCP] Identity saved:', identity.ocp_address);
 }
 
 async function loadIdentity() {
-  const stored = localStorage.getItem(OCP_KEY_STORAGE);
-  if (!stored) return null;
-  return JSON.parse(stored);
+  return await OcpSecure.getIdentity();
 }
 
 // ── SIP credentials (from /account/create — issued once) ──
 const OCP_SIP_STORAGE = 'ocp_sip_creds_v1';
 
 function _saveSipCreds(creds) {
-  localStorage.setItem(OCP_SIP_STORAGE, JSON.stringify(creds));
+  OcpSecure.setSip(creds);
   _sipSyncPushLocal();
 }
 
@@ -1643,9 +1642,7 @@ let _sipPullTried = false;      // pull when creds are missing: once per page lo
 let _sipAuthRetried = false;    // pull after a 401/403 registration failure: once per page load
 
 function _loadSipCreds() {
-  const stored = localStorage.getItem(OCP_SIP_STORAGE);
-  if (!stored) return null;
-  try { return JSON.parse(stored); } catch { return null; }
+  return OcpSecure.getSip();   // in-memory copy of the encrypted store, hydrated before initFlow()
 }
 
 // Never mints. Returns the stored identity, or null when there is none (app
@@ -1675,14 +1672,14 @@ async function createIdentity() {
 // Restores must not carry over state that belonged to the previous identity.
 function _clearAccountState() {
   try {
-    localStorage.removeItem('ocp_sip_creds_v1');
+    OcpSecure.setSip(null);
     localStorage.removeItem('ocp_pending_order');
   } catch (e) {}
 }
 
 function _needsOnboarding() {
   if (APP_EMBED) return false;
-  try { return !localStorage.getItem(OCP_KEY_STORAGE); } catch (e) { return true; }
+  try { return !OcpSecure.hasIdentity(); } catch (e) { return true; }
 }
 
 // Build the full identity object from a BIP-39 phrase.
@@ -4670,7 +4667,7 @@ async function _restoreIdentityWithGoogle() {
 }
 
 async function signMessage(identity, messageObj) {
-  const privateKey = await crypto.subtle.importKey(
+  const privateKey = await OcpSecure.signKey(identity) || await crypto.subtle.importKey(
     'jwk',
     identity.privateKeyJwk,
     { name: 'Ed25519' },
@@ -4943,7 +4940,7 @@ async function ensureChatEcdhKeys(identity) {
   const privJwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
   identity.ecdhPub     = btoa(String.fromCharCode(...new Uint8Array(rawPub)));
   identity.ecdhPrivJwk = privJwk;
-  localStorage.setItem(OCP_KEY_STORAGE, JSON.stringify(identity));
+  await saveIdentity(identity);
   console.log('[CHAT] P-256 ECDH key pair generated');
 }
 
@@ -8241,7 +8238,7 @@ function initSipUA() {
       _sipPullTried = true;
       _sipSyncPullCreds().then(c => {
         if (!c) return;
-        localStorage.setItem(OCP_SIP_STORAGE, JSON.stringify(c));
+        _saveSipCreds(c);
         initSipUA();
       });
     }
@@ -8281,7 +8278,7 @@ function initSipUA() {
       _sipSyncPullCreds().then(c => {
         const cur = _loadSipCreds();
         if (!c || (cur && c.user === cur.user && c.password === cur.password && c.realm === cur.realm)) return;
-        localStorage.setItem(OCP_SIP_STORAGE, JSON.stringify(c));
+        OcpSecure.setSip(c);
         try { ua.stop(); } catch (err) {}
         if (_sipUA === ua) { _sipUA = null; _sipRegistered = false; }
         initSipUA();
@@ -9255,7 +9252,7 @@ function updateHeaderInfo(name, number) {
 // as server's verifyHandleSig / ocp-identity.js signRaw).
 async function _signRaw(text) {
   if (!myIdentity?.privateKeyJwk) return null;
-  const key = await crypto.subtle.importKey(
+  const key = await OcpSecure.signKey(myIdentity) || await crypto.subtle.importKey(
     'jwk', myIdentity.privateKeyJwk, { name: 'Ed25519' }, false, ['sign']
   );
   const sig = await crypto.subtle.sign('Ed25519', key, new TextEncoder().encode(text));
@@ -10488,7 +10485,9 @@ document.getElementById('input-number')?.addEventListener('blur', function() {
   }
 });
 
-initFlow();
+// Identity + SIP credentials are encrypted at rest (ocp-secure.js): wait for the
+// store (migration + SIP cache hydration) before anything reads them.
+OcpSecure.ready.then(initFlow);
 
 function setConnectionStatus(state) {
   const dot  = document.getElementById('sf-dot');

@@ -74,7 +74,7 @@ export function publicKeyToOcp(publicKey) {
  * @returns {Promise<string>}
  */
 export async function signRaw(identity, text) {
-  const key = await crypto.subtle.importKey(
+  const key = (globalThis.OcpSecure && await globalThis.OcpSecure.signKey(identity)) || await crypto.subtle.importKey(
     'jwk', identity.privateKeyJwk, { name: 'Ed25519' }, false, ['sign']
   );
   const sig = await crypto.subtle.sign('Ed25519', key, new TextEncoder().encode(text));

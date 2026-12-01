@@ -173,9 +173,8 @@ async function sha256Hex(text) {
 /** Uploads the locally stored credentials. Resolves true on success, false otherwise; never throws. */
 export async function sipSyncPush(identity) {
   try {
-    const raw = localStorage.getItem(SIP_STORAGE);
-    if (!raw || !identity || !identity.privateKeyHex) return false;
-    const creds = JSON.parse(raw);
+    const creds = globalThis.OcpSecure && globalThis.OcpSecure.getSip();
+    if (!creds || !identity || !identity.privateKeyHex) return false;
     const nonce = crypto.getRandomValues(new Uint8Array(12));
     const ct = new Uint8Array(await crypto.subtle.encrypt(
       { name: 'AES-GCM', iv: nonce }, await sipKey(identity),

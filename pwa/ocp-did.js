@@ -55,7 +55,7 @@ export async function signHex(identity, text) {
   if (!identity || !identity.privateKeyJwk) {
     throw new Error('no identity key available');
   }
-  const key = await crypto.subtle.importKey(
+  const key = (globalThis.OcpSecure && await globalThis.OcpSecure.signKey(identity)) || await crypto.subtle.importKey(
     'jwk', identity.privateKeyJwk, { name: 'Ed25519' }, false, ['sign']
   );
   const sig = await crypto.subtle.sign('Ed25519', key, new TextEncoder().encode(text));

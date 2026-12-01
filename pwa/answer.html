@@ -614,6 +614,7 @@ button.cbtn { padding: 0; font-family: inherit; line-height: 1; cursor: pointer;
 
 <audio id="remote-audio" autoplay playsinline></audio>
 
+<script src="/ocp-secure.js"></script>
 <script>
 // ── Config ──────────────────────────────────────────────────────
 const SERVER = 'https://signal.opencall.space';
@@ -637,9 +638,10 @@ let _identityReady = null;   // Promise — resolved before join_call is sent
 
 async function _silentLoadOrCreateIdentity() {
   try {
-    const stored = localStorage.getItem(OCP_KEY_STORAGE);
+    await OcpSecure.ready;
+    const stored = await OcpSecure.getIdentity();
     if (stored) {
-      myIdentity = JSON.parse(stored);
+      myIdentity = stored;
       console.log('[ANSWER] identity ready (cached):', myIdentity.ocp_address);
       return;
     }
@@ -664,7 +666,7 @@ async function _silentLoadOrCreateIdentity() {
       publicKeyRaw:  btoa(String.fromCharCode(...publicKey)),
       created:       Date.now()
     };
-    localStorage.setItem(OCP_KEY_STORAGE, JSON.stringify(myIdentity));
+    await OcpSecure.setIdentity(myIdentity);
     localStorage.setItem('ocp_backed_up', 'false');
     console.log('[ANSWER] identity ready (new):', myIdentity.ocp_address);
   } catch(e) {
