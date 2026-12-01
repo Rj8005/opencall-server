@@ -1397,6 +1397,18 @@ async function handle(ws, msg) {
       // Only a proven socket's address is trusted; log-only mode keeps the old behaviour.
       const regOcp = ws._proven ? ws._ocp : (msg.from || null);
 
+      // A number that already has an owner can only be re-registered by the same key.
+      // A different key never evicts the owner: logged in log-only mode, refused under STRICT_SIG=1.
+      const numberOwner = numberToOcp.get(number);
+      if (numberOwner && regOcp && numberOwner !== regOcp) {
+        sigWarn('register', regOcp, 'number already owned by another key (takeover attempt)');
+        if (STRICT_SIG) {
+          send(ws, { type: 'error', reason: 'number_taken' });
+          ws.close(1008, 'number_taken');
+          return;
+        }
+      }
+
       // boot any existing socket for this number
       if (registry.has(number)) {
         const old = registry.get(number);
@@ -2329,6 +2341,7 @@ async function handle(ws, msg) {
           // Same owner reclaiming — idempotent
           send(ws, { type: 'handle_claimed', handle: norm });
         } else {
+          sigWarn('claim_handle', claimOcp, 'handle already owned by another key');
           send(ws, { type: 'handle_taken' });
         }
         break;
