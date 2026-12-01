@@ -1514,6 +1514,11 @@ async function handle(ws, msg) {
     // msg: { ocp: string, subscription: PushSubscriptionJSON | string }
     // One ocp address may have many subscriptions (multiple devices/browsers).
     case "push_subscribe": {
+      // Only a socket whose key was proven by a verified register may manage push subscriptions.
+      if (!ws._proven) {
+        sigWarnOnce(ws, 'push_subscribe', msg.ocp, 'push_subscribe from a socket without a verified register');
+        if (STRICT_SIG) { send(ws, { type: 'error', reason: 'not_proven' }); break; }
+      }
       const ocp = ocpOf(ws, msg.ocp || metadata.get(ws)?.ocpAddress, 'push_subscribe');
       if (!ocp || !msg.subscription) break;
 
@@ -1547,6 +1552,10 @@ async function handle(ws, msg) {
     // msg: { ocp: string, endpoint?: string }
     // Omit endpoint to remove ALL subscriptions for this ocp.
     case "push_unsubscribe": {
+      if (!ws._proven) {
+        sigWarnOnce(ws, 'push_unsubscribe', msg.ocp, 'push_unsubscribe from a socket without a verified register');
+        if (STRICT_SIG) { send(ws, { type: 'error', reason: 'not_proven' }); break; }
+      }
       const ocp = ocpOf(ws, msg.ocp || metadata.get(ws)?.ocpAddress, 'push_unsubscribe');
       if (!ocp) break;
 
