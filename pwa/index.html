@@ -621,7 +621,8 @@ input::placeholder { color: var(--text-muted); }
 .bubble .ts { font-size:12px; color: var(--text-muted); font-family: 'DM Mono', monospace; }
 .tick              { font-size:12px; }
 .tick.st-sent      { color: var(--text-muted); }
-.tick.st-delivered { color: var(--blue); }
+.tick.st-delivered { color: var(--text-muted); }
+.tick.st-read      { color: var(--blue); }
 .tick.st-failed    { color: var(--red); }
 .seglimit {
   flex-shrink: 0; text-align: right;
@@ -1429,6 +1430,7 @@ if (APP_EMBED) {
 <script src="/ocp-secure.js"></script>
 <script src="/ocp-turn.js"></script>
 <script src="/ocp-dir.js"></script>
+<script src="/ocp-msg.js"></script>
 
 <script>
 // ── Service worker + push bootstrap ───────────────────────
@@ -4879,100 +4881,36 @@ function clearRatchetSession(withNumber) {
   console.log('[OCP] Ratchet session cleared for', withNumber);
 }
 
-// ── Chat Encryption (ECDH P-256 + AES-256-GCM) ───────────
-// Static shared key per peer pair, derived via ECDH.
-// ECDH pub keys are announced in DHT and piggybacked on every chat_msg.
-// Local ocp_threads stores plaintext; only the wire payload is ciphertext.
-
-const chatKeyCache     = new Map(); // peerOcp → CryptoKey (AES-256-GCM)
-const peerEcdhPubCache = new Map(); // peerOcp → base64-raw P-256 pub
-
-// Generate a P-256 ECDH key pair and attach to identity if absent.
-// Persists the updated identity to localStorage immediately.
-async function ensureChatEcdhKeys(identity) {
-  if (identity.ecdhPub && identity.ecdhPrivJwk) return;
-  const kp = await crypto.subtle.generateKey(
-    { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']
-  );
-  const rawPub  = await crypto.subtle.exportKey('raw', kp.publicKey);
-  const privJwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
-  identity.ecdhPub     = btoa(String.fromCharCode(...new Uint8Array(rawPub)));
-  identity.ecdhPrivJwk = privJwk;
-  await saveIdentity(identity);
-  console.log('[CHAT] P-256 ECDH key pair generated');
-}
-
-// Derive the shared AES-256-GCM key for this peer from their P-256 pub + my priv.
-async function deriveChatKey(peerEcdhPubB64) {
-  const peerRaw = Uint8Array.from(atob(peerEcdhPubB64), c => c.charCodeAt(0));
-  const [peerPub, myPriv] = await Promise.all([
-    crypto.subtle.importKey('raw', peerRaw,
-      { name: 'ECDH', namedCurve: 'P-256' }, false, []),
-    crypto.subtle.importKey('jwk', myIdentity.ecdhPrivJwk,
-      { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits'])
-  ]);
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'ECDH', public: peerPub }, myPriv, 256
-  );
-  const km = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey']);
-  return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32),
-      info: new TextEncoder().encode('OCP-chat-v1') },
-    km, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
-  );
-}
-
-// Return the cached AES key for peerOcp, deriving it if needed.
-// Returns null if the peer's ECDH pub key is not yet known.
-async function getChatKey(peerOcp) {
-  if (chatKeyCache.has(peerOcp)) return chatKeyCache.get(peerOcp);
-  if (!myIdentity?.ecdhPrivJwk) return null;
-  let pub = peerEcdhPubCache.get(peerOcp);
-  if (!pub) {
-    pub = await dhtLookup('ecdh:' + peerOcp);
-    if (!pub) pub = await dhtLookup('ecdh:' + peerOcp); // retry once on timeout
-    if (!pub) return null;
-    peerEcdhPubCache.set(peerOcp, pub);
-  }
-  const key = await deriveChatKey(pub);
-  chatKeyCache.set(peerOcp, key);
-  return key;
-}
-
-// Encrypt plaintext for peerOcp. Returns { ciphertext, iv } (both base64) or null.
+// ── Message encryption: sealed box to the recipient's signed msgKey (ocp-msg.js) ──
+// There is no key exchange over the wire any more: the recipient's X25519 key is
+// fetched from the ocp-node directory and only used if its signature verifies.
+// chatEncrypt/chatDecrypt remain as thin wrappers for the peer-to-peer file chunks.
 async function chatEncrypt(peerOcp, plaintext) {
-  const key = await getChatKey(peerOcp);
-  if (!key) return null;
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv }, key, new TextEncoder().encode(plaintext)
-  );
-  // Chunked base64 — spread fails for large buffers (>65 535 bytes e.g. voice clips)
-  const ctBytes = new Uint8Array(ct);
-  let ctBin = '';
-  for (let i = 0; i < ctBytes.length; i += 8192) {
-    ctBin += String.fromCharCode(...ctBytes.subarray(i, i + 8192));
-  }
-  return {
-    ciphertext: btoa(ctBin),
-    iv:         btoa(String.fromCharCode(...new Uint8Array(iv)))
-  };
+  const ct = await OcpMsg.sealString(peerOcp, plaintext);
+  return ct ? { ciphertext: ct, iv: '' } : null;
+}
+async function chatDecrypt(peerOcp, ct) {
+  return await OcpMsg.openString(myIdentity, ct);
 }
 
-// Decrypt an inbound encrypted chat message. Returns plaintext string or null.
-async function chatDecrypt(peerOcp, ct_b64, iv_b64) {
-  const key = await getChatKey(peerOcp);
-  if (!key) return null;
-  try {
-    const ct = Uint8Array.from(atob(ct_b64), c => c.charCodeAt(0));
-    const iv = Uint8Array.from(atob(iv_b64), c => c.charCodeAt(0));
-    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
-    return new TextDecoder().decode(pt);
-  } catch(e) {
-    console.warn('[CHAT] Decrypt failed:', e.message);
-    return null;
-  }
+function _newMsgId() { return OcpMsg.randomHex(16); }
+
+// Sends one {type:"msg"} envelope. → 'ok' | 'offline' | 'nokey' | 'noid'
+async function _sendEnvelope(toOcp, kind, payload, id) {
+  if (!myIdentity) return 'noid';
+  if (!ws || ws.readyState !== 1) return 'offline';
+  const env = await OcpMsg.build(myIdentity, { to: toOcp, kind, payload, id });
+  if (!env) return 'nokey';
+  await wsSend(env);
+  return 'ok';
 }
+function _afterSend(msgId, result) {
+  if (result === 'ok') return;
+  updateOcpStatus(msgId, 'pending');
+  if (result === 'nokey') toast('This contact has not set up secure messaging yet');
+  else if (result === 'offline') toast('Not connected — message will not send');
+}
+
 
 // ── Missed Call Landing Page ──────────────────────────────
 
@@ -5132,7 +5070,6 @@ getOrCreateIdentity().then(async id => {
   // App mode: id is always null here (getOrCreateIdentity() short-circuits),
   // so there is no wallet to derive ECDH keys for or display an address for.
   if (id) {
-    await ensureChatEcdhKeys(myIdentity);  // generate P-256 ECDH keys if this is a new/old identity
     // Update all OCP address display elements (register + dialer screens)
     const reg    = document.getElementById('ocp-address-display');
     const dialer = document.getElementById('ocp-addr-dialer');
@@ -5146,9 +5083,7 @@ getOrCreateIdentity().then(async id => {
   initDHT().then(() => {
     if (dhtReady && myIdentity) {
       dhtAnnounce(myIdentity.ocp_address, 'online');
-      if (myIdentity.ecdhPub)
-        dhtAnnounce('ecdh:' + myIdentity.ocp_address, myIdentity.ecdhPub);
-      console.log('[DHT] Identity + ECDH pub announced');
+      console.log('[DHT] Identity announced');
     }
   });
   checkMissedCallRoute();
@@ -5814,8 +5749,7 @@ async function onMessage(msg) {
       }
       if (myIdentity && dhtReady) {
         dhtAnnounce(myIdentity.ocp_address, 'online');
-        if (myIdentity.ecdhPub) dhtAnnounce('ecdh:' + myIdentity.ocp_address, myIdentity.ecdhPub);
-        console.log('[DHT] Announced identity and ECDH pub');
+        console.log('[DHT] Announced identity');
       }
       // Missed call flow: skip dialer, call back the original caller immediately
       if (window._pendingMissedCallback) {
@@ -6221,125 +6155,25 @@ async function onMessage(msg) {
       break;
     }
 
-    // ── OCP-to-OCP chat ───────────────────────────────────────
-    case 'chat_msg': {
-      const peerOcp = msg.from;
-      const inMsgId = msg.msgId || ('ocp_in_' + Date.now());
-      // Cache sender's ECDH pub if piggybacked; invalidate derived key so we re-derive
-      if (msg.ecdh_pub && msg.ecdh_pub !== peerEcdhPubCache.get(peerOcp)) {
-        peerEcdhPubCache.set(peerOcp, msg.ecdh_pub);
-        chatKeyCache.delete(peerOcp);
-      }
-      const isVoice = (msg.kind === 'voice');
-      const isFile  = (msg.kind === 'file');
-      let text, audioData, fileData;
-      if (msg.ciphertext && msg.iv) {
-        const decrypted = await chatDecrypt(peerOcp, msg.ciphertext, msg.iv);
-        if (decrypted !== null) {
-          if (isVoice) audioData = decrypted;
-          else if (isFile) fileData = decrypted;
-          else text = decrypted;
-        } else {
-          text = '⚠️ unable to decrypt';
-        }
-      } else {
-        text = msg.text || '';
-      }
-      const t = findOrCreateOcpThread(peerOcp, msg.fromName || peerOcp?.slice(0, 20));
-      if (isVoice && audioData) {
-        const mime = msg.mime || 'audio/webm';
-        const dur  = msg.duration || 0;
-        t.messages.push({ dir: 'in', kind: 'voice', audioData, mime, duration: dur, msgId: inMsgId, ts: msg.ts || Date.now(), status: 'received' });
-        saveOcpThreads();
-        if (ocpChatVisible() && activeOcpThread?.peerOcp === peerOcp) {
-          addVoiceBubble('in', audioData, mime, dur, inMsgId);
-        } else {
-          showOcpBadge(peerOcp, '🎙 Voice message');
-        }
-      } else if (isFile && fileData) {
-        const mime = msg.mime || 'application/octet-stream';
-        const binary = atob(fileData);
-        const bytes  = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        const blob = new Blob([bytes], { type: mime });
-        const url  = URL.createObjectURL(blob);
-        _ftBlobUrls.set(inMsgId, url);
-        t.messages.push({ dir:'in', kind:'file', fileData, filename:msg.filename, mime, size:msg.size, msgId:inMsgId, ts:msg.ts || Date.now(), status:'received' });
-        saveOcpThreads();
-        if (ocpChatVisible() && activeOcpThread?.peerOcp === peerOcp) {
-          addFileBubble('in', msg.filename, mime, msg.size, inMsgId, null, url, false);
-        } else {
-          showOcpBadge(peerOcp, '📎 ' + (msg.filename || 'File'));
-        }
-      } else {
-        t.messages.push({ dir: 'in', text: text || '', msgId: inMsgId, ts: msg.ts || Date.now(), status: 'received' });
-        saveOcpThreads();
-        if (ocpChatVisible() && activeOcpThread?.peerOcp === peerOcp) {
-          addOcpBubble('in', text || '', inMsgId);
-        } else {
-          showOcpBadge(peerOcp, text || '');
-        }
-      }
-      // Send delivery acknowledgement back to sender
-      if (msg.msgId) wsSend({ type: 'chat_delivered', to: peerOcp, msgId: msg.msgId });
-      // Flush any messages we queued while waiting for this peer's ECDH pub
-      if (msg.ecdh_pub) _flushChatQueue(peerOcp);
+    // ── Messages (sealed box) ─────────────────────────────────
+    case 'msg':
+      _onIncomingMsg(msg).catch(e => console.warn('[MSG] receive failed:', e && e.message));
       break;
-    }
-
-    case 'chat_sent': {
-      updateOcpStatus(msg.msgId, 'sent');
+    case 'receipt':                        // the recipient stored it
+      if (msg.id && msg.state === 'delivered') updateOcpStatus(msg.id, 'delivered');
       break;
-    }
-
-    case 'chat_queued': {
-      // Server stored the message; recipient is offline and will receive it on reconnect
-      updateOcpStatus(msg.msgId, 'queued');
+    case 'msg_sent':   updateOcpStatus(msg.id, 'sent');   break;
+    case 'msg_queued': updateOcpStatus(msg.id, 'queued'); break;
+    case 'msg_dup':    break;
+    case 'msg_error':
+      updateOcpStatus(msg.id, 'pending');
+      toast(msg.reason === 'too_large' ? 'Too large to send'
+        : msg.reason === 'offline_unavailable' ? 'Recipient is offline — message could not be stored'
+        : msg.reason === 'groups_unsupported' ? 'Group messages are not available yet'
+        : 'Message not sent (' + msg.reason + ')');
       break;
-    }
 
-    case 'chat_delivered': {
-      updateOcpStatus(msg.msgId, 'delivered');
-      break;
-    }
 
-    case 'chat_undelivered': {
-      if (msg.reason === 'clip_too_long') {
-        toast('Voice/file too large for this channel');
-      }
-      updateOcpStatus(msg.msgId, 'pending');
-      break;
-    }
-
-    // Peer asks for our ECDH pub so they can encrypt their first message to us.
-    // Reply with our pub so they can flush their queue; also flush ours.
-    case 'chat_key_request': {
-      const ckPeer = msg.from;
-      if (!ckPeer) break;
-      if (msg.ecdh_pub && msg.ecdh_pub !== peerEcdhPubCache.get(ckPeer)) {
-        peerEcdhPubCache.set(ckPeer, msg.ecdh_pub);
-        chatKeyCache.delete(ckPeer);
-      }
-      if (myIdentity?.ecdhPub) {
-        wsSend({ type: 'chat_key_response', to: ckPeer, ecdh_pub: myIdentity.ecdhPub });
-      }
-      _flushChatQueue(ckPeer);
-      break;
-    }
-
-    // Peer replied to our key request — cache their pub and flush queued messages.
-    case 'chat_key_response': {
-      const ckPeer = msg.from;
-      if (!ckPeer || !msg.ecdh_pub) break;
-      if (msg.ecdh_pub !== peerEcdhPubCache.get(ckPeer)) {
-        peerEcdhPubCache.set(ckPeer, msg.ecdh_pub);
-        chatKeyCache.delete(ckPeer);
-      }
-      _flushChatQueue(ckPeer);
-      break;
-    }
-
-    // ── HANDLE / OCP-CODE RESPONSES ───────────────────────
     case 'numeric_id_assigned': {
       myNumericId = msg.id;
       localStorage.setItem('ocp_numeric_id', msg.id);
@@ -10146,7 +9980,7 @@ function addOcpBubble(dir, text, msgId, status) {
 function updateOcpStatus(msgId, status) {
   const tick = document.getElementById('ocp_tick_' + msgId);
   if (tick) {
-    const txt = status === 'delivered' ? '✓✓' : status === 'pending' ? '⏱' : status === 'queued' ? '⏳' : '✓';
+    const txt = (status === 'delivered' || status === 'read') ? '✓✓' : status === 'pending' ? '⏱' : status === 'queued' ? '⏳' : '✓';
     tick.className   = 'tick st-' + status;
     tick.textContent = txt;
   }
@@ -10220,7 +10054,7 @@ function stopVoiceRecord() {
 async function _onVoiceBlob(blob, duration) {
   if (!activeOcpThread) return;
   const toOcp = activeOcpThread.peerOcp;
-  const msgId = 'ocp_' + Date.now();
+  const msgId = _newMsgId();
   const ts    = Date.now();
   const mime  = blob.type || 'audio/webm';
 
@@ -10240,33 +10074,9 @@ async function _onVoiceBlob(blob, duration) {
 
   if (!ws || ws.readyState !== 1) { updateOcpStatus(msgId, 'pending'); return; }
 
-  const enc = await chatEncrypt(toOcp, audioData);
-  if (!enc) {
-    updateOcpStatus(msgId, 'pending');
-    wsSend({ type: 'chat_key_request', to: toOcp, ecdh_pub: myIdentity?.ecdhPub });
-    toast('Key not ready — text your contact first, then resend');
-    return;
-  }
-  // Guard: reject if ciphertext would exceed the server's 500 KB hard limit
-  if (enc.ciphertext.length > 480_000) {
-    updateOcpStatus(msgId, 'pending');
-    toast('Voice note too long — keep under ~30 seconds');
-    return;
-  }
-
-  wsSend({
-    type:       'chat_msg',
-    kind:       'voice',
-    to:         toOcp,
-    ciphertext: enc.ciphertext,
-    iv:         enc.iv,
-    ecdh_pub:   myIdentity?.ecdhPub,
-    mime,
-    duration,
-    msgId,
-    ts
-  });
+  _afterSend(msgId, await _sendEnvelope(toOcp, 'voice', { v: 1, mime, dur: duration, a: audioData }, msgId));
 }
+
 
 function _fmtDur(secs) {
   const s = Math.max(0, Math.round(secs));
@@ -10330,7 +10140,7 @@ const _ftPeers    = new Map(); // transferId → {pc, dc, msgId, peerOcp}
 const _ftRecv     = new Map(); // transferId → {peerOcp, filename, mime, size, total, chunks, received, msgId}
 const _ftBlobUrls = new Map(); // msgId → blobUrl (ephemeral; cleared on reload)
 
-const FILE_SMALL  = 256 * 1024; // bytes — threshold between inline and P2P
+const FILE_SMALL  = 150 * 1024; // bytes — inline msg limit (ct is capped at 256 KB after JSON+base64); larger files go P2P
 const FILE_CHUNK  = 64  * 1024; // P2P chunk size
 
 function _attachFile() {
@@ -10347,7 +10157,7 @@ async function _handleFileSelect(e) {
 
 async function _sendSmallFile(file) {
   const toOcp = activeOcpThread.peerOcp;
-  const msgId = 'ocp_' + Date.now();
+  const msgId = _newMsgId();
   const ts    = Date.now();
 
   const ab    = await file.arrayBuffer();
@@ -10368,28 +10178,9 @@ async function _sendSmallFile(file) {
 
   if (!ws || ws.readyState !== 1) { updateOcpStatus(msgId, 'pending'); return; }
 
-  const enc = await chatEncrypt(toOcp, b64);
-  if (!enc) {
-    updateOcpStatus(msgId, 'pending');
-    wsSend({ type: 'chat_key_request', to: toOcp, ecdh_pub: myIdentity?.ecdhPub });
-    toast('Key not ready — text your contact first, then resend');
-    return;
-  }
-
-  wsSend({
-    type:       'chat_msg',
-    kind:       'file',
-    to:         toOcp,
-    ciphertext: enc.ciphertext,
-    iv:         enc.iv,
-    ecdh_pub:   myIdentity?.ecdhPub,
-    filename:   file.name,
-    mime:       file.type,
-    size:       file.size,
-    msgId,
-    ts
-  });
+  _afterSend(msgId, await _sendEnvelope(toOcp, 'file', { v: 1, name: file.name, mime: file.type, size: file.size, d: b64 }, msgId));
 }
+
 
 async function _sendLargeFile(file) {
   if (!ws || ws.readyState !== 1) {
@@ -10632,22 +10423,68 @@ function _downloadBlob(url, name) {
   a.href = url; a.download = name || 'file'; a.click();
 }
 
-// ── Chat queue — messages pending peer ECDH key ───────────────
-const _chatPendingQueue = new Map(); // peerOcp → [{msgId, text, ts}]
+// Messages that cannot be sent right now stay in the thread with the pending tick.
 
-async function _flushChatQueue(peerOcp) {
-  const queue = _chatPendingQueue.get(peerOcp);
-  if (!queue?.length) return;
-  _chatPendingQueue.delete(peerOcp);
-  if (!ws || ws.readyState !== 1) return;
-  for (const { msgId, text, ts } of queue) {
-    const enc = await chatEncrypt(peerOcp, text);
-    if (!enc) { updateOcpStatus(msgId, 'pending'); continue; }
-    updateOcpStatus(msgId, 'sending');
-    wsSend({ type: 'chat_msg', to: peerOcp, ciphertext: enc.ciphertext, iv: enc.iv,
-             ecdh_pub: myIdentity?.ecdhPub, msgId, ts });
+const _seenMsgIds = new Set();
+
+async function _onIncomingMsg(msg) {
+  const ack = () => { if (msg && msg.id) wsSend({ type: 'msg_ack', id: msg.id }); };
+  if (!msg || !msg.id) return;
+  if (_seenMsgIds.has(msg.id)) { ack(); return; }
+  _seenMsgIds.add(msg.id);
+  // Sender signature first: an envelope that does not verify is dropped (and acked so it is not redelivered).
+  if (!(await OcpMsg.verify(msg))) { console.warn('[MSG] bad signature — dropped', msg.id); ack(); return; }
+
+  const peerOcp = msg.from;
+  const bytes = myIdentity ? await OcpMsg.open(myIdentity, msg.ct) : null;
+  const p = bytes ? OcpMsg.dec(bytes) : null;
+  const ts = (Number(msg.ts) || 0) * 1000 || Date.now();
+
+  if (msg.kind === 'receipt') {                       // client-to-client "read"
+    if (p && Array.isArray(p.ids)) p.ids.forEach(i => { if (typeof i === 'string') updateOcpStatus(i, 'read'); });
+    ack();
+    return;
   }
+
+  const known = contacts.find(c => c.ocp === peerOcp);
+  const t = findOrCreateOcpThread(peerOcp, known ? known.name : _displayPeer(null, peerOcp));
+  if (!t.messages.some(m => m.msgId === msg.id)) {
+    const visible = ocpChatVisible() && activeOcpThread?.peerOcp === peerOcp;
+    if (!p) {
+      t.messages.push({ dir: 'in', text: '⚠️ unable to decrypt', msgId: msg.id, ts, status: 'received' });
+      if (visible) addOcpBubble('in', '⚠️ unable to decrypt', msg.id); else showOcpBadge(peerOcp, 'New message');
+    } else if (msg.kind === 'voice') {
+      const mime = String(p.mime || 'audio/webm'), dur = Number(p.dur) || 0;
+      t.messages.push({ dir: 'in', kind: 'voice', audioData: p.a, mime, duration: dur, msgId: msg.id, ts, status: 'received' });
+      if (visible) addVoiceBubble('in', p.a, mime, dur, msg.id); else showOcpBadge(peerOcp, '🎙 Voice message');
+    } else if (msg.kind === 'file') {
+      const mime = String(p.mime || 'application/octet-stream');
+      const bin = atob(p.d || ''); const fb = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) fb[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([fb], { type: mime }));
+      _ftBlobUrls.set(msg.id, url);
+      t.messages.push({ dir: 'in', kind: 'file', fileData: p.d, filename: p.name, mime, size: p.size, msgId: msg.id, ts, status: 'received' });
+      if (visible) addFileBubble('in', p.name, mime, p.size, msg.id, null, url, false); else showOcpBadge(peerOcp, '📎 ' + (p.name || 'File'));
+    } else {
+      const text = String(p.t == null ? '' : p.t);
+      t.messages.push({ dir: 'in', text, msgId: msg.id, ts, status: 'received' });
+      if (visible) addOcpBubble('in', text, msg.id); else showOcpBadge(peerOcp, text);
+    }
+    saveOcpThreads();
+    if (visible) _sendReadReceipt(peerOcp, [msg.id]);
+  }
+  ack();
+  // Name the thread by @username once the directory answers
+  if (!known) OcpDir.lookupKey(peerOcp).then(rec => {
+    if (rec && rec.username) { findOrCreateOcpThread(peerOcp, '@' + rec.username); saveOcpThreads(); }
+  });
 }
+
+// "Read" is a client-to-client msg of kind "receipt".
+async function _sendReadReceipt(peerOcp, ids) {
+  try { await _sendEnvelope(peerOcp, 'receipt', { v: 1, ids, state: 'read' }); } catch (e) {}
+}
+
 
 // ── Send ──────────────────────────────────────────────────────
 async function sendChat() {
@@ -10655,7 +10492,7 @@ async function sendChat() {
   const text  = input.value.trim();
   if (!text || !activeOcpThread) return;
 
-  const msgId = 'ocp_' + Date.now();
+  const msgId = _newMsgId();
   const ts    = Date.now();
   const toOcp = activeOcpThread.peerOcp;
 
@@ -10672,27 +10509,9 @@ async function sendChat() {
     return;
   }
 
-  const enc = await chatEncrypt(toOcp, text);
-  if (!enc) {
-    // Peer's ECDH pub not yet known — queue the message and trigger key exchange.
-    // Message auto-sends the moment we receive their pub (via piggyback or key_response).
-    if (!_chatPendingQueue.has(toOcp)) _chatPendingQueue.set(toOcp, []);
-    _chatPendingQueue.get(toOcp).push({ msgId, text, ts });
-    updateOcpStatus(msgId, 'pending');
-    wsSend({ type: 'chat_key_request', to: toOcp, ecdh_pub: myIdentity?.ecdhPub });
-    toast('Connecting… message will send automatically');
-    return;
-  }
-  wsSend({
-    type:       'chat_msg',
-    to:         toOcp,
-    ciphertext: enc.ciphertext,
-    iv:         enc.iv,
-    ecdh_pub:   myIdentity?.ecdhPub,
-    msgId,
-    ts
-  });
+  _afterSend(msgId, await _sendEnvelope(toOcp, 'text', { v: 1, t: text }, msgId));
 }
+
 
 (function wireOcpComposer() {
   const input = document.getElementById('ocpInput');
