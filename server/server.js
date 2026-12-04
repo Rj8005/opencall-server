@@ -54,8 +54,6 @@ const callLog           = new Map(); // callId       → { from, to, startedAt }
 const pushSubscriptions = new Map(); // ocp_address  → Array<PushSubscription>  (one ocp = many devices)
 const pendingCalls      = new Map(); // callId        → { from, to, link, callerWs, ... }
 const ocpRegistry       = new Map(); // ocp_address             → WebSocket (online OCP users, for chat routing)
-const offlineChatQueue  = new Map(); // ocp_address             → [{from,ciphertext,iv,ecdh_pub,kind,mime,duration,filename,size,msgId,ts}]
-const OFFLINE_QUEUE_MAX = 100;       // max queued messages per recipient (drops oldest)
 
 // ── Handle registry ────────────────────────────────────────────
 // Unified namespace: both @handles and OCP-XXXX-XXXX numeric IDs live here.
@@ -379,6 +377,67 @@ function dropWake(callId) {
   if (w) { clearTimeout(w.timer); wakeCalls.delete(callId); }
   return w;
 }
+
+// ── Messages (CONTRACT "msg") ─────────────────────────────────
+// {type:"msg", id:<32 hex>, from:ocp, to:ocp|"grp:<id>", ts, kind, ct:<base64>, sig}
+// sig = account key over "msg|<id>|<from>|<to>|<ts>|<kind>|<sha256hex(ct bytes)>".
+// The server never reads ct. Routing: live socket -> gateway -> ocp-node mailbox.
+const MSG_KINDS  = new Set(['text', 'voice', 'file', 'receipt']);
+const MSG_CT_MAX = 256 * 1024;                 // bytes of ciphertext per message
+const msgInflight = new Map();                 // id -> { from, to, exp }: lets msg_ack turn into a receipt
+const gatewayRoutes = new Map();               // ocp -> gateway socket (filled by gw_hello / gw_reach, see gateway section)
+
+function noteInflight(m) {
+  if (msgInflight.size > 50000) msgInflight.delete(msgInflight.keys().next().value);
+  msgInflight.set(m.id, { from: m.from, to: m.to, exp: Date.now() + 7 * 24 * 3600 * 1000 });
+}
+
+function validateMsg(m) {
+  if (typeof m.id !== 'string' || !/^[0-9a-f]{32}$/.test(m.id)) return 'bad_id';
+  if (typeof m.from !== 'string' || !/^ocp:[0-9a-f]{64}$/.test(m.from)) return 'bad_from';
+  if (typeof m.to !== 'string' || !(/^ocp:[0-9a-f]{64}$/.test(m.to) || /^grp:[A-Za-z0-9_-]{1,64}$/.test(m.to))) return 'bad_to';
+  if (typeof m.ts !== 'number' || !Number.isFinite(m.ts)) return 'bad_ts';
+  if (!MSG_KINDS.has(m.kind)) return 'bad_kind';
+  if (typeof m.ct !== 'string' || !m.ct.length || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(m.ct)) return 'bad_ct';
+  if (Math.floor(m.ct.length * 3 / 4) > MSG_CT_MAX) return 'too_large';
+  if (typeof m.sig !== 'string' || m.sig.length > 200) return 'bad_sig';
+  return null;
+}
+
+async function verifyMsgSig(m) {
+  const digest = crypto.createHash('sha256').update(Buffer.from(m.ct, 'base64')).digest('hex');
+  const text = ['msg', m.id, m.from, m.to, m.ts, m.kind, digest].join('|');
+  return verifyRawSig(m.from, text, m.sig);
+}
+
+// Hands a verified msg to the recipient: live socket, then gateway, then the mailbox.
+// Returns 'live' | 'gateway' | 'queued' | null (nothing could take it).
+async function routeMsg(m) {
+  const live = ocpRegistry.get(m.to);
+  if (live && live.readyState === 1) { noteInflight(m); send(live, m); return 'live'; }
+  const gw = gatewayRoutes.get(m.to);
+  if (gw && gw.readyState === 1) { noteInflight(m); send(gw, m); return 'gateway'; }
+  const r = await nodeInternal('POST', '/internal/mailbox/put', { to: m.to, id: m.id, from: m.from, kind: m.kind, ts: m.ts, msg: m });
+  if (!r) return null;
+  noteInflight(m);
+  internalPush(m.to, 'msg', m.id);                       // native apps: data-only push via ocp-node
+  sendPushNotification(m.to, { type: 'chat_message', ts: Date.now() });   // browsers: Web Push, no content
+  return 'queued';
+}
+
+// On register: hand over everything that waited in the mailbox. The client answers each with msg_ack.
+async function drainMailbox(ws, ocp) {
+  const r = await nodeInternal('GET', '/internal/mailbox/take?to=' + encodeURIComponent(ocp));
+  const list = Array.isArray(r) ? r : (r && Array.isArray(r.messages) ? r.messages : []);
+  for (const item of list) {
+    const m = item && item.msg ? item.msg : item;
+    if (!m || m.type !== 'msg' || validateMsg(m)) continue;
+    noteInflight(m);
+    send(ws, m);
+  }
+}
+
+
 
 // ─────────────────────────────────────────────────────────────
 //  HTTP server — health check + stats endpoint
@@ -868,16 +927,8 @@ async function handle(ws, msg) {
         send(w.callerWs, { type: 'ringing', callId: wid, to: from, mode: 'direct' });
       }
 
-      // Flush any messages queued while this user was offline
-      {
-        const queued = offlineChatQueue.get(from);
-        if (queued?.length) {
-          queued.sort((a, b) => (a.ts || 0) - (b.ts || 0));
-          for (const qmsg of queued) send(ws, { type: 'chat_msg', ...qmsg });
-          offlineChatQueue.delete(from);
-          log('💬', `flushed ${queued.length} queued msg(s) to ${from.slice(0, 20)}`);
-        }
-      }
+      // Hand over what waited in the ocp-node mailbox (the client acks each message)
+      drainMailbox(ws, from).catch(() => {});
       break;
     }
 
@@ -1146,83 +1197,42 @@ async function handle(ws, msg) {
       break;
     }
 
-    // ── CHAT_MSG ──────────────────────────────────────────────
-    // OCP-to-OCP text message. Plaintext for now; encryption is the next step.
-    // Route to recipient by ocp_address via ocpRegistry.
-    case 'chat_msg': {
+    // ── MSG ───────────────────────────────────────────────────
+    case 'msg': {
       const senderMeta = metadata.get(ws);
-      if (!senderMeta?.ocpAddress) {
-        return send(ws, { type: 'chat_undelivered', msgId: msg.msgId });
-      }
-      // Size cap: voice ~60 s ≤ 500 KB; small files (≤256 KB binary) ≤ 500 KB ciphertext.
-      // Files over 256 KB must go via P2P data channel (dc_signal), not this path.
-      if ((msg.ciphertext || '').length > 500_000) {
-        send(ws, { type: 'chat_undelivered', msgId: msg.msgId, reason: 'clip_too_long' });
-        log('💬', `chat_msg rejected — ciphertext too large (${(msg.ciphertext || '').length} bytes)`);
-        break;
-      }
-      const targetWs = ocpRegistry.get(msg.to);
-      if (targetWs?.readyState === 1) {
-        send(targetWs, {
-          type:       'chat_msg',
-          from:       senderMeta.ocpAddress,
-          ciphertext: msg.ciphertext,
-          iv:         msg.iv,
-          ecdh_pub:   msg.ecdh_pub,
-          kind:       msg.kind,
-          mime:       msg.mime,
-          duration:   msg.duration,
-          filename:   msg.filename,    // file attachments
-          size:       msg.size,
-          text:       msg.text,        // legacy plaintext fallback
-          msgId:      msg.msgId,
-          ts:         msg.ts || Date.now()
-        });
-        send(ws, { type: 'chat_sent', msgId: msg.msgId });
-        log('💬', `chat_msg ${senderMeta.ocpAddress.slice(0, 12)} → ${(msg.to || '').slice(0, 12)}${msg.kind === 'voice' ? ' [voice]' : ''}`);
-      } else {
-        // Recipient offline — store ciphertext only; server cannot read content
-        const toOcp = msg.to;
-        if (toOcp) {
-          if (!offlineChatQueue.has(toOcp)) offlineChatQueue.set(toOcp, []);
-          const q = offlineChatQueue.get(toOcp);
-          q.push({
-            from:       senderMeta.ocpAddress,
-            ciphertext: msg.ciphertext,
-            iv:         msg.iv,
-            ecdh_pub:   msg.ecdh_pub,
-            kind:       msg.kind,
-            mime:       msg.mime,
-            duration:   msg.duration,
-            filename:   msg.filename,
-            size:       msg.size,
-            msgId:      msg.msgId,
-            ts:         msg.ts || Date.now()
-          });
-          // Cap per-recipient queue — drop oldest entries
-          if (q.length > OFFLINE_QUEUE_MAX) q.splice(0, q.length - OFFLINE_QUEUE_MAX);
-        }
-        send(ws, { type: 'chat_queued', msgId: msg.msgId });
-        log('💬', `chat_msg queued (offline): ${(toOcp || '').slice(0, 20)}`);
-        // Wake recipient via push if they have a subscription
-        sendPushNotification(toOcp, {
-          type:     'chat_message',
-          from:     senderMeta.ocpAddress,
-          fromName: senderMeta.name || ''
-        });
+      const fail = reason => send(ws, { type: 'msg_error', id: typeof msg.id === 'string' ? msg.id.slice(0, 40) : null, reason });
+      if (!senderMeta?.ocpAddress) return fail('not_registered');
+      const bad = validateMsg(msg);
+      if (bad) return fail(bad);
+      // Authored by the socket's own account, unless this socket is a gateway uploading unchanged mesh messages.
+      if (msg.from !== senderMeta.ocpAddress && !ws._gateway) return fail('from_mismatch');
+      if (!(await verifyMsgSig(msg))) return fail('bad_sig');
+      if (msgInflight.has(msg.id)) return send(ws, { type: 'msg_dup', id: msg.id });
+      if (msg.to.startsWith('grp:')) return fail('groups_unsupported');
+
+      const how = await routeMsg(msg);
+      if (!how) return fail('offline_unavailable');
+      send(ws, { type: how === 'queued' ? 'msg_queued' : 'msg_sent', id: msg.id });
+      log('💬', `msg ${msg.from.slice(0, 12)} → ${msg.to.slice(0, 12)} [${msg.kind}] ${how}`);
+      break;
+    }
+
+    // ── MSG_ACK ───────────────────────────────────────────────
+    // The recipient stored the message: drop it from the mailbox, tell the sender "delivered".
+    case 'msg_ack': {
+      const me = metadata.get(ws)?.ocpAddress;
+      if (!me || typeof msg.id !== 'string' || !/^[0-9a-f]{32}$/.test(msg.id)) break;
+      const entry = msgInflight.get(msg.id);
+      if (entry && entry.to !== me) break;               // not addressed to this account
+      nodeInternal('POST', '/internal/mailbox/ack', { to: me, ids: [msg.id] });
+      if (entry) {
+        msgInflight.delete(msg.id);
+        const senderWs = ocpRegistry.get(entry.from);
+        if (senderWs && senderWs.readyState === 1) send(senderWs, { type: 'receipt', id: msg.id, state: 'delivered' });
       }
       break;
     }
 
-    // ── CHAT_DELIVERED ────────────────────────────────────────
-    // Recipient acknowledges receipt; pass the double-tick back to sender.
-    case 'chat_delivered': {
-      const senderWs = ocpRegistry.get(msg.to);
-      if (senderWs?.readyState === 1) {
-        send(senderWs, { type: 'chat_delivered', msgId: msg.msgId });
-      }
-      break;
-    }
 
     // ── DC_SIGNAL ─────────────────────────────────────────────
     // P2P data-channel signaling for large file transfers.
@@ -1233,19 +1243,6 @@ async function handle(ws, msg) {
       const dcTarget = ocpRegistry.get(msg.to);
       if (dcTarget?.readyState === 1) {
         send(dcTarget, { ...msg, from: dcMeta.ocpAddress, to: undefined });
-      }
-      break;
-    }
-
-    // ── CHAT_KEY_REQUEST / CHAT_KEY_RESPONSE ──────────────────
-    // Pure relay — lets two peers exchange ECDH pubs before the first message.
-    case 'chat_key_request':
-    case 'chat_key_response': {
-      const ckMeta = metadata.get(ws);
-      if (!ckMeta?.ocpAddress) break;
-      const ckTarget = ocpRegistry.get(msg.to);
-      if (ckTarget?.readyState === 1) {
-        send(ckTarget, { ...msg, from: ckMeta.ocpAddress, to: undefined });
       }
       break;
     }
