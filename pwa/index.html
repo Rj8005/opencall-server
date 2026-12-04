@@ -9992,6 +9992,8 @@ function updateOcpStatus(msgId, status) {
 }
 
 // ── Voice notes ───────────────────────────────────────────────
+const VOICE_MAX_SEC   = 60;
+const VOICE_MAX_BYTES = 185000;   // raw audio; ~190 KB is the most that fits a 256 KB sealed ct after base64+JSON
 let _voiceRecorder  = null;
 let _voiceChunks    = [];
 let _voiceStartMs   = 0;
@@ -10013,16 +10015,24 @@ async function startVoiceRecord() {
   _voiceChunks  = [];
   _voiceStartMs = Date.now();
   const mime    = _bestMime();
-  // 16 kbps keeps a 60-second clip under ~120 KB raw → ciphertext ~210 KB, well within the 500 KB server cap
+  // Voice note limits (F3.3): <= 60 s and <= 256 KB of ciphertext. 16 kbps Opus is ~120 KB for 60 s; the
+  // raw clip is also capped at VOICE_MAX_BYTES (base64 + JSON + sealed box must stay under the 256 KB ct limit).
   _voiceRecorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 16000 } : { audioBitsPerSecond: 16000 });
 
-  _voiceRecorder.ondataavailable = e => { if (e.data.size) _voiceChunks.push(e.data); };
+  let _voiceBytes = 0;
+  _voiceRecorder.ondataavailable = e => {
+    if (!e.data.size) return;
+    _voiceChunks.push(e.data);
+    _voiceBytes += e.data.size;
+    if (_voiceBytes > VOICE_MAX_BYTES) stopVoiceRecord();   // encoder ran hotter than 16 kbps: stop before the size cap
+  };
   _voiceRecorder.onstop = () => {
     stream.getTracks().forEach(tr => tr.stop());
     if (!_voiceChunks.length) { toast('Recording failed'); return; }
     // _voiceRecorder is null by the time onstop fires (nulled in stopVoiceRecord);
     // use the closure variable `mime` instead.
     const blob = new Blob(_voiceChunks, { type: mime || 'audio/webm' });
+    if (blob.size > VOICE_MAX_BYTES + 20000) { toast('Voice note too large — keep it shorter'); return; }
     const dur  = Math.max(1, Math.round((Date.now() - _voiceStartMs) / 1000));
     _onVoiceBlob(blob, dur);
   };
@@ -10036,7 +10046,7 @@ async function startVoiceRecord() {
   _voiceTimerID = setInterval(() => {
     const elapsed = Math.round((Date.now() - _voiceStartMs) / 1000);
     if (rec) rec.textContent = '⏺ ' + elapsed + 's';
-    if (elapsed >= 60) stopVoiceRecord();
+    if (elapsed >= VOICE_MAX_SEC) stopVoiceRecord();
   }, 500);
 }
 
