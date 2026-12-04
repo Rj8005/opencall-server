@@ -339,6 +339,38 @@ async function resolveTarget(to) {
   return await dirLookup(name);
 }
 
+// ── ocp-node internal API (localhost only, X-Internal-Token) ───────
+// POST /internal/push, /internal/mailbox/*, /internal/reach ... Failures degrade
+// to null and are logged once per path; nothing here may break signalling.
+const NODE_INTERNAL_URL = (process.env.OCP_NODE_INTERNAL_URL || 'http://127.0.0.1:8090').replace(/\/+$/, '');
+const INTERNAL_TOKEN = process.env.INTERNAL_TOKEN || '';
+const _nodeWarned = new Set();
+async function nodeInternal(method, pathAndQuery, body) {
+  if (!INTERNAL_TOKEN) {
+    if (!_nodeWarned.has('token')) { _nodeWarned.add('token'); console.warn('[NODE] INTERNAL_TOKEN not set — ocp-node internal calls disabled'); }
+    return null;
+  }
+  try {
+    const res = await fetch(NODE_INTERNAL_URL + pathAndQuery, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-Internal-Token': INTERNAL_TOKEN },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(4000)
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const text = await res.text();
+    return text ? JSON.parse(text) : {};
+  } catch (e) {
+    const k = method + ' ' + pathAndQuery.split('?')[0];
+    if (!_nodeWarned.has(k)) { _nodeWarned.add(k); console.warn('[NODE] ' + k + ' failed:', e.message); }
+    return null;
+  }
+}
+// Data-only wake push through ocp-node (FCM/APNs): never carries content.
+function internalPush(ocp, kind, id) {
+  return nodeInternal('POST', '/internal/push', { ocp, kind, id }).catch(() => null);
+}
+
 // Calls to a callee with no live socket wait here while the wake pushes land.
 const wakeCalls = new Map();          // callId -> { callee, incoming, callerWs, timer }
 const WAKE_WAIT_MS = 45 * 1000;
@@ -951,9 +983,12 @@ async function handle(ws, msg) {
           send(ws, { type: 'unavailable', to: calleeOcp, callId, reason: 'no_answer' });
         }, WAKE_WAIT_MS);
         wakeCalls.set(callId, w);
-        await sendPushNotification(calleeOcp, {
-          type: 'incoming_call', callId, fromName: callerMeta.name, ts: Date.now()
-        });
+        await Promise.all([
+          sendPushNotification(calleeOcp, {
+            type: 'incoming_call', callId, fromName: callerMeta.name, ts: Date.now()
+          }),
+          internalPush(calleeOcp, 'call', callId)      // native apps: data-only push via ocp-node
+        ]);
         send(ws, { type: 'ringing', callId, to: calleeOcp, mode: 'wake' });
       }
       log('☎', `call ${callerOcp.slice(0, 16)} → ${calleeOcp.slice(0, 16)} (${callId})`);
