@@ -924,10 +924,6 @@ if (APP_EMBED) {
         <input type="text" id="input-name" placeholder="Name" autocomplete="name" style="margin-top:4px"/>
       </div>
       <div class="field-group" style="margin-top:12px">
-        <label class="card-label" for="input-number">Your number</label>
-        <input type="tel" id="input-number" placeholder="Number" inputmode="tel" autocomplete="tel" style="margin-top:4px"/>
-      </div>
-      <div class="field-group" style="margin-top:12px">
         <label class="card-label" for="input-server">Signal server</label>
         <input type="text" id="input-server"
                value="wss://signal.opencall.space"
@@ -935,7 +931,7 @@ if (APP_EMBED) {
       </div>
       <button id="btn-claim" class="relay-btn relay-btn-sms"
               style="margin-top:16px;font-size:13px;padding:14px;">
-        Claim my number →
+        Connect →
       </button>
     </div>
 
@@ -1023,10 +1019,9 @@ if (APP_EMBED) {
       </div>
       <div id="dialer-identity-card" class="sheet-body">
         <section class="sheet-sec" aria-labelledby="sh-name-l">
-          <div class="sheet-label" id="sh-name-l">Name and number</div>
+          <div class="sheet-label" id="sh-name-l">Username</div>
           <div class="sheet-split">
             <div id="header-user-info" class="sheet-name"></div>
-            <button type="button" id="link-change" class="sheet-edit">Edit</button>
           </div>
         </section>
 
@@ -1433,6 +1428,7 @@ if (APP_EMBED) {
 <script src="/lib/jssip.min.js"></script>
 <script src="/ocp-secure.js"></script>
 <script src="/ocp-turn.js"></script>
+<script src="/ocp-dir.js"></script>
 
 <script>
 // ── Service worker + push bootstrap ───────────────────────
@@ -1559,10 +1555,8 @@ window.addEventListener('online',   () => { ensureSipReady(); });
 function reconnectAndRejoin() {
   if (!window._pendingCallId) return;
   const server = localStorage.getItem('server_url') || 'wss://signal.opencall.space';
-  const name   = localStorage.getItem('user_name')  || myName   || '';
-  const number = localStorage.getItem('user_number') || myNumber || '';
-  if (name && number) initSignalServer(server, name, number);
-  else doRegister();
+  const name   = _myUsername() || localStorage.getItem('user_name') || myName || '';
+  initSignalServer(server, name);
 }
 
 // ── OCP Identity — Wallet model (BIP-39 + Ed25519) ────────
@@ -4733,7 +4727,6 @@ async function initDHT() {
   if (dhtReady) {
     setInterval(async () => {
       if (myIdentity) await dhtAnnounce(myIdentity.ocp_address, 'online');
-      if (myNumber) await dhtAnnouncePhone(myNumber, myIdentity?.ocp_address);
     }, 25 * 60 * 1000);
   }
 }
@@ -4767,15 +4760,6 @@ async function dhtLookup(key) {
     });
     dhtSend({ type:'FIND_VALUE', key });
   });
-}
-
-async function dhtAnnouncePhone(phone, ocpAddress) {
-  if (!phone || !ocpAddress) return;
-  return dhtAnnounce('phone:' + phone, ocpAddress);
-}
-
-async function dhtLookupPhone(phone) {
-  return dhtLookup('phone:' + phone);
 }
 
 async function enumLookup(phoneNumber) {
@@ -5037,8 +5021,6 @@ async function answerMissedCall() {
   }
 
   // Guest credentials — use the number they were called on if available
-  const guestNum = window._missedTo || ('guest_' + Date.now().toString(36));
-  myNumber = guestNum;
   myName   = 'Guest';
 
   if (statusEl) statusEl.textContent = 'Connecting to server…';
@@ -5065,7 +5047,7 @@ async function answerMissedCall() {
   ws.onmessage = e => {
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
-    if (m && m.type === 'connected') _sendRegister(m.challenge, guestNum, 'Guest');
+    if (m && m.type === 'connected') _sendRegister(m.challenge, null, 'Guest');
     try { onMessage(m); } catch {}
   };
 
@@ -5306,7 +5288,6 @@ let pc            = null;       // RTCPeerConnection (direct/link calls)
 let peerConnection = null;      // RTCPeerConnection (relay WebRTC)
 let iceCandidateQueue = [];     // buffer ICE candidates that arrive before setRemoteDescription
 let localStream   = null;
-let myNumber      = null;
 let myName        = null;
 let callId        = null;
 let callWith      = null;
@@ -5772,14 +5753,13 @@ function setConn(state) {
 }
 
 // ── initSignalServer — connect WebSocket with given credentials ─
-async function initSignalServer(server, name, number) {
+async function initSignalServer(server, name) {
   if (!myIdentity) {
     myIdentity = await getOrCreateIdentity();
   }
   if (!myIdentity) { _showOnboardingGate(); return; }
 
   myName   = name;
-  myNumber = number;
 
   if (ws && ws.readyState === WebSocket.OPEN) ws.close();
 
@@ -5792,7 +5772,7 @@ async function initSignalServer(server, name, number) {
 
   ws.onopen = async () => {
     LOG.srv('Connected to signal server ✅');
-    LOG.srv('Sending registration...', { name, number, ocpAddress: myIdentity?.ocp_address });
+    LOG.srv('Sending registration...', { name, ocpAddress: myIdentity?.ocp_address });
     setConn('on');
     setConnectionStatus('online');
     // Registration is sent from the server's 'connected' message (it carries the challenge).
@@ -5800,7 +5780,7 @@ async function initSignalServer(server, name, number) {
   ws.onmessage = e => {
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
-    if (m && m.type === 'connected') _sendRegister(m.challenge, number, name);
+    if (m && m.type === 'connected') _sendRegister(m.challenge, null, name);
     try { onMessage(m); } catch {}
   };
   ws.onclose = (e) => {
@@ -5816,38 +5796,9 @@ async function initSignalServer(server, name, number) {
 }
 
 // ── register ───────────────────────────────────────────────
-async function doRegister() {
-  if (!myIdentity) {
-    myIdentity = await getOrCreateIdentity();
-    console.log('[OCP] Using identity:', myIdentity?.ocp_address);
-  }
-  if (!myIdentity) { _showOnboardingGate(); return; }
-
-  const name   = document.getElementById('input-name')?.value.trim()  || '';
-  const number = document.getElementById('input-number')?.value.trim() || '';
-  const server = document.getElementById('input-server')?.value.trim()
-    || localStorage.getItem('server_url')
-    || 'wss://signal.opencall.space';
-  if (!name)   return toast('Enter your name');
-  if (!number) return toast('Enter your number');
-  if (!server) return toast('Enter server URL');
-
-  const btn = document.getElementById('btn-claim');
-  if (btn) { btn.disabled = true; btn.textContent = 'Connecting...'; }
-
-  await initSignalServer(server, name, number);
-}
-
-function resetBtn() {
-  const btn = document.getElementById('btn-claim');
-  if (!btn) return;
-  btn.disabled = false;
-  btn.textContent = 'Claim my number';
-}
-
 function doLogout() {
   if (ws) ws.close();
-  show('register');
+  toast('Disconnected');
 }
 
 // ── message handler ────────────────────────────────────────
@@ -5857,15 +5808,14 @@ async function onMessage(msg) {
 
     case 'registered':
       LOG.ocp('✅ Registered with signal server', msg);
-      document.getElementById('lbl-mynum').textContent = msg.number;
+      document.getElementById('lbl-mynum').textContent = msg.username ? '@' + msg.username : (msg.ocp || '');
       if (myIdentity) {
         document.getElementById('lbl-ocpaddr').textContent = myIdentity.ocp_address.slice(0, 16) + '…';
       }
       if (myIdentity && dhtReady) {
         dhtAnnounce(myIdentity.ocp_address, 'online');
-        if (myNumber) dhtAnnouncePhone(myNumber, myIdentity.ocp_address);
         if (myIdentity.ecdhPub) dhtAnnounce('ecdh:' + myIdentity.ocp_address, myIdentity.ecdhPub);
-        console.log('[DHT] Announced identity, phone, and ECDH pub');
+        console.log('[DHT] Announced identity and ECDH pub');
       }
       // Missed call flow: skip dialer, call back the original caller immediately
       if (window._pendingMissedCallback) {
@@ -7015,20 +6965,9 @@ function showWaiting(e164, channel) {
   startJoinPolling(e164);
 }
 
-function startJoinPolling(e164) {
-  const interval = setInterval(async () => {
-    const found = await dhtLookupPhone(e164);
-    if (found) {
-      clearInterval(interval);
-      toast(e164 + ' joined OpenCall! Connecting…');
-      document.getElementById('invite-panel')?.remove();
-      document.getElementById('inp-dial').value = e164;
-      syncDialDisplay();
-      doCall();
-    }
-  }, 5000);
-  setTimeout(() => clearInterval(interval), 600000);
-}
+// (number-based join polling removed with the phone→OCP directory)
+function startJoinPolling() {}
+
 
 function showInvitePanel() {
   showInviteBanner(window._invPhone);
@@ -7521,7 +7460,7 @@ async function doCall() {
   if (!APP_EMBED) await _turn.ensure(3000);   // no-op while the cached credential is fresh; STUN-only on failure
   const to = document.getElementById('inp-dial').value.trim();
   if (!to || to === '+') {
-    showDialHint('Enter a number to call', true);
+    showDialHint('Enter @username, an ocp: address or a phone number', true);
     return;
   }
   // Handle/code intercept: @alice or OCP-XXXX-XXXX → resolve first
@@ -7545,17 +7484,7 @@ async function doCall() {
     showDialHint('Number too short', true);
     return;
   }
-  // IDT-DIALOUT STEP 1: is this number on OCP? → free direct call
-  if (dhtReady) {
-    showDialHint('Checking OCP…', false);
-    const ocpAddr = await dhtLookupPhone(to);
-    if (ocpAddr) {
-      showDialHint('OCP user — direct call', false);
-      callWithOcp(ocpAddr, to, false);
-      return;
-    }
-  }
-  // IDT-DIALOUT STEP 2: not on OCP — dial via JsSIP/Kamailio → IDT carrier
+  // A number is always a PSTN call (paid, over SIP). People are reached by @username or ocp: address.
   if (USE_IDT_DIALOUT) {
     callWith = to;
     currentDialedNumber = to;
@@ -7563,36 +7492,10 @@ async function doCall() {
     placeSipCall(to);
     return;
   }
-
-  // ── Legacy path (relay / simbank / share-link) — USE_IDT_DIALOUT=false ──────
-  if (!ws || ws.readyState !== 1) return toast('Not connected to server');
-
-  // DHT lookup: hint-only — does NOT gate routing (server decides relay vs invite)
-  if (dhtReady && to.startsWith('+')) {
-    dhtLookupPhone(to).then(ocpAddr => {
-      if (ocpAddr) {
-        console.log('[DHT] OCP user found:', to);
-        showDialHint('OCP user — direct connection', false);
-      }
-    });
-  }
-
-  callWith = to;
-  currentDialedNumber = to;
-  LOG.relay('🔔 Call initiated to: ' + to);
-  LOG.relay('Sending call to signal server...');
-  LOG.relay('Server will check: 1) Is callee on OCP? 2) Is relay available?');
-  showCallingScreen(to);
-  setConnectionStatus('routing');
-
-  // Initialise ratchet session
-  await initRatchetSession(to);
-
-  // Send call to signal server — server decides relay or answer link
-  await wsSend({ type: 'call', to, country: window._selectedCountry || null });
+  showDialHint('Phone calls are not available right now', true);
+  return;
 }
 
-// ── OCP-to-OCP call ────────────────────────────────────────
 async function callWithOcp(ocp, name, withVideo = false) {
   if (!ws || ws.readyState !== 1) { toast('Not connected'); return; }
   _callEnding = false;
@@ -8659,29 +8562,49 @@ async function wsSend(obj) {
   ws.send(payload);
 }
 
-// Register with proof of identity. Every connection gets a fresh challenge in
-// the server's 'connected' message; the proof is an Ed25519 signature over
-// "register:<ocp>:<challenge>:<normalized number>" (normalisation mirrors the
-// server's normalizeNumber). Registration therefore waits for 'connected'.
-async function _sendRegister(challenge, number, name) {
+// Register with proof of identity. Every connection gets a fresh challenge in the
+// server's 'connected' message; the proof is an Ed25519 signature over
+// "register:<ocp>:<challenge>". No phone number is sent anywhere.
+// (2nd argument kept for old call sites; it is ignored.)
+function _myUsername() {
+  try { return localStorage.getItem('ocp_vault_username') || ''; } catch (e) { return ''; }
+}
+async function _sendRegister(challenge, _ignored, name) {
   const msg = {
     type:       'register',
-    number,
+    username:   _myUsername() || undefined,
     name,
     public_key: myIdentity ? JSON.stringify(myIdentity.publicKeyJwk) : null
   };
   if (myIdentity && challenge) {
     try {
-      let n = String(number || '').replace(/[\s\-\(\)]/g, '');
-      if (n && !n.startsWith('+')) n = '+' + n;
       const { signRaw } = await import('./ocp-identity.js');
-      msg.proof = await signRaw(myIdentity, 'register:' + myIdentity.ocp_address + ':' + challenge + ':' + n);
+      msg.proof = await signRaw(myIdentity, 'register:' + myIdentity.ocp_address + ':' + challenge);
     } catch (e) {
       console.warn('[REG] could not sign the register challenge:', e && e.message);
     }
   }
   await wsSend(msg);
 }
+
+// Claim the @username in the directory and publish the message key (best effort,
+// retried on every start until it sticks).
+async function _dirSync() {
+  try {
+    const id = myIdentity || await loadIdentity();
+    if (!id) return;
+    let uname = _myUsername();
+    if (!uname) {
+      const rec = await OcpDir.lookupKey(id.ocp_address);
+      if (rec && rec.username) { uname = rec.username; localStorage.setItem('ocp_vault_username', uname); }
+    }
+    const key = id.ocp_address + '|' + (uname || '') + '|v1';
+    if (localStorage.getItem('ocp_dir_synced') === key) return;
+    const r = await OcpDir.publish(id, uname || '');
+    if ((r.claimed === 'ok' || !uname) && r.msgKey) localStorage.setItem('ocp_dir_synced', key);
+  } catch (e) { /* directory is optional until ocp-node is deployed */ }
+}
+
 
 // ── keyboard ───────────────────────────────────────────────
 document.addEventListener('keydown', e => {
@@ -8845,14 +8768,23 @@ async function claimHandle() {
 }
 
 function _isHandleInput(s) {
-  return s.startsWith('@') || /^ocp-\d{4}-\d{4}$/i.test(s);
+  return s.startsWith('@') || /^ocp:[0-9a-f]{64}$/i.test(s);
 }
 
 function _resolveAndAct(raw, action, withVideo = false) {
-  if (!ws || ws.readyState !== 1) { toast('Not connected'); return; }
+  if (/^ocp:[0-9a-f]{64}$/i.test(raw)) {            // a full address needs no lookup
+    _pendingHandleAction = { action, raw, withVideo };
+    _onHandleResolved(raw.toLowerCase(), raw.slice(0, 12));
+    return;
+  }
   const norm = raw.replace(/^@/, '').toLowerCase();
   _pendingHandleAction = { action, raw, withVideo };
-  wsSend({ type: 'resolve_handle', handle: norm });
+  // ocp-node directory first, then the signal server's own handle table
+  OcpDir.lookupUser(norm).then(rec => {
+    if (rec && /^ocp:[0-9a-f]{64}$/i.test(rec.ocp || '')) { _onHandleResolved(rec.ocp.toLowerCase(), norm); return; }
+    if (!ws || ws.readyState !== 1) { _pendingHandleAction = null; toast('No one found with that username'); return; }
+    wsSend({ type: 'resolve_handle', handle: norm });
+  });
 }
 
 function _onHandleResolved(ocp, handle) {
@@ -9089,9 +9021,10 @@ function _onbButton(parent, label, style, onclick) {
 
 function _showOnboardingGate() {
   if (APP_EMBED) return;
-  const { wrap } = _onbShell('Welcome to OpenCall', 'Your profile is your identity: calls, messages and your number belong to it.');
-  _onbButton(wrap, 'Create a profile', _ONB.BTN, () => _onboardingCreate());
-  _onbButton(wrap, 'I already have one', _ONB.BTN2, () => _onboardingSignIn());
+  const { wrap } = _onbShell('Welcome to OpenCall', 'Your profile is your identity: a username and a key only you hold. No phone number needed.');
+  _onbButton(wrap, 'Create profile', _ONB.BTN, () => _onboardingCreate());
+  _onbButton(wrap, 'Sign in', _ONB.BTN2, () => _onboardingSignIn());
+  _onbButton(wrap, 'Use 12 words', _ONB.BTN2, () => _restoreFromPhraseAndReload());
 }
 
 // ── Profile (username + password) helpers ──────────────────
@@ -9290,6 +9223,7 @@ function _onboardingCreate() {
       try {
         const acct = await _acct();
         await acct.vaultCreate(identity, username, password);
+        await OcpDir.publish(identity, username);   // /dir/claim + /dir/msgkey; never blocks the profile
       } catch (e) {
         // Nothing was stored locally. Discard the identity (its words are now void).
         identity = null;
@@ -9928,37 +9862,31 @@ function initFlow() {
     // still shows a usable dialer instead of a blank one.
     const appQP     = new URLSearchParams(window.location.search);
     const appName   = appQP.get('name')   || localStorage.getItem('user_name')   || '';
-    const appNumber = appQP.get('number') || localStorage.getItem('user_number') || '';
     if (appName)   localStorage.setItem('user_name',   appName);
-    if (appNumber) localStorage.setItem('user_number', appNumber);
+    localStorage.removeItem('user_number');          // a personal number is never stored or shown as identity
     localStorage.setItem('claimed', 'true');
     show('dialer');
-    updateHeaderInfo(appName, appNumber);
+    updateHeaderInfo(appName, '');
+
     initSipUA();
     return;
   }
 
-  const claimed = localStorage.getItem('claimed');
-  const name    = localStorage.getItem('user_name');
-  const number  = localStorage.getItem('user_number');
-  const server  = localStorage.getItem('server_url') || 'wss://signal.opencall.space';
-
-  if (claimed === 'true' && name && number) {
-    show('dialer');
-    updateHeaderInfo(name, number);
-    initSignalServer(server, name, number);
-    initSipUA();
-  } else {
-    show('register');
-    // Pre-fill saved values into the form
-    const nameEl = document.getElementById('input-name');
-    const numEl  = document.getElementById('input-number');
-    const srvEl  = document.getElementById('input-server');
-    if (nameEl && name)   nameEl.value = name;
-    if (numEl  && number) numEl.value  = number;
-    if (srvEl  && server) srvEl.value  = server;
-  }
+  // The profile (created or restored at the onboarding gate) is the only account:
+  // connect straight away. No number, no registration form.
+  const server = localStorage.getItem('server_url') || 'wss://signal.opencall.space';
+  const uname  = _myUsername();
+  const name   = uname || localStorage.getItem('user_name') || '';
+  show('dialer');
+  updateHeaderInfo(uname ? '@' + uname : (name || 'Me'), '');
+  loadIdentity().then(id => {
+    if (id) updateHeaderInfo(uname ? '@' + uname : (name || 'Me'), id.ocp_address.slice(0, 12) + '…');
+  }).catch(() => {});
+  initSignalServer(server, name);
+  initSipUA();
+  _dirSync();
 }
+
 
 // ── overlay helpers ────────────────────────────────────────
 function showIncomingOverlay(name, number) {
@@ -9982,66 +9910,8 @@ function hideActiveCallOverlay() {
 document.getElementById('btn-decline-inc')?.addEventListener('click', doDecline);
 document.getElementById('btn-answer-inc')?.addEventListener('click', doAnswer);
 
-// btn-claim: save to localStorage then connect
-document.getElementById('btn-claim')?.addEventListener('click', () => {
-  const name   = document.getElementById('input-name')?.value?.trim();
-  const number = document.getElementById('input-number')?.value?.trim();
-  const server = (document.getElementById('input-server')?.value?.trim())
-    || 'wss://signal.opencall.space';
-  if (!name || !number) {
-    toast('Please enter your name and number');
-    return;
-  }
-  if (!number.startsWith('+')) {
-    toast('Number must include country code (e.g. +91…)');
-    document.getElementById('input-number')?.focus();
-    return;
-  }
-  localStorage.setItem('user_name',   name);
-  localStorage.setItem('user_number', number);
-  localStorage.setItem('server_url',  server);
-  localStorage.setItem('claimed',     'true');
-  show('dialer');
-  updateHeaderInfo(name, number);
-  initSignalServer(server, name, number);
-});
+initFlow();
 
-// "change" link: go back to registration
-document.getElementById('link-change')?.addEventListener('click', e => {
-  e.preventDefault();
-  localStorage.removeItem('claimed');
-  show('register');
-  // Pre-fill current values so user can edit
-  const nameEl = document.getElementById('input-name');
-  const numEl  = document.getElementById('input-number');
-  const srvEl  = document.getElementById('input-server');
-  if (nameEl) nameEl.value = localStorage.getItem('user_name')   || '';
-  if (numEl)  numEl.value  = localStorage.getItem('user_number') || '';
-  if (srvEl)  srvEl.value  = localStorage.getItem('server_url')  || 'wss://signal.opencall.space';
-});
-
-// Fix 1 — registration number: warn if no country code
-document.getElementById('input-number')?.addEventListener('blur', function() {
-  const val = this.value.trim();
-  if (val && !val.startsWith('+')) {
-    this.style.borderColor = 'rgba(255,100,100,0.5)';
-    let hint = document.getElementById('number-hint');
-    if (!hint) {
-      hint = document.createElement('div');
-      hint.id = 'number-hint';
-      hint.style.cssText = 'font-size:12px;color:#ff6b6b;margin-top:4px;';
-      this.parentNode.appendChild(hint);
-    }
-    hint.textContent = 'Add country code — e.g. +91 for India, +1 for USA/Canada';
-  } else {
-    this.style.borderColor = '';
-    document.getElementById('number-hint')?.remove();
-  }
-});
-
-// Identity + SIP credentials are encrypted at rest (ocp-secure.js): wait for the
-// store (migration + SIP cache hydration) before anything reads them.
-OcpSecure.ready.then(initFlow);
 
 function setConnectionStatus(state) {
   const dot  = document.getElementById('sf-dot');
