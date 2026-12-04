@@ -1068,11 +1068,11 @@ if (APP_EMBED) {
 
         <!-- Find / add by handle or OCP code -->
         <section class="sheet-sec" id="find-peer-card" aria-labelledby="sh-find-l">
-          <div class="sheet-label" id="sh-find-l">Find by handle or code</div>
+          <div class="sheet-label" id="sh-find-l">Add by @username or ocp: link</div>
           <div class="handle-claim-row">
             <input id="inp-add-handle" class="handle-inp"
-                   aria-label="Handle or code to look up"
-                   placeholder="@handle or OCP-XXXX-XXXX"
+                   aria-label="Username or ocp: link to add"
+                   placeholder="@username or ocp: link"
                    autocomplete="off" autocapitalize="none" spellcheck="false"
                    onkeydown="if(event.key==='Enter')addByHandle()">
             <button type="button" class="handle-btn" onclick="addByHandle()">Add</button>
@@ -5921,7 +5921,7 @@ async function onMessage(msg) {
       callMode    = 'direct';
       _incomingCallType = 'ocp';
       if (msg.guest) _showGuestIncoming(msg);
-      else showIncomingOverlay(msg.fromName || 'Unknown', msg.from);
+      else showIncomingOverlay(_displayPeer(msg.fromName, msg.from), String(msg.from || '').replace(/^ocp:/i, '').slice(0, 12) + '…');
       startRingtone();
       break;
 
@@ -7501,7 +7501,7 @@ async function callWithOcp(ocp, name, withVideo = false) {
   _callEnding = false;
   callWith = ocp;
   isVideoCall = withVideo;
-  showCallingScreen(name || ocp.slice(4, 20));
+  showCallingScreen(_displayPeer(name, ocp));
   setConnectionStatus('routing');
   await initRatchetSession(ocp);
   const msg = { type: 'call', to: ocp };
@@ -8818,20 +8818,61 @@ function _onHandleResolved(ocp, handle) {
   openOcpChat(ocp, name);
 }
 
+// @username everywhere a number used to be shown as identity.
+function _displayPeer(name, ocp) {
+  const n = String(name || '').replace(/^@/, '');
+  if (/^[a-z0-9_]{3,20}$/.test(n)) return '@' + n;
+  if (n && !/^ocp:/i.test(n)) return n;
+  return ocp ? String(ocp).replace(/^ocp:/i, '').slice(0, 10) + '…' : 'Unknown';
+}
+
+// Accepts @name, name, ocp:<64 hex>, https://…/u/<name>, or a link carrying ?add=<name|ocp>.
+function _parseContactInput(raw) {
+  let s = String(raw || '').trim();
+  try {
+    if (/^https?:\/\//i.test(s)) {
+      const u = new URL(s);
+      const add = u.searchParams.get('add');
+      const m = u.pathname.match(/^\/u\/([a-z0-9_]{3,20})\/?$/i);
+      s = add || (m ? m[1] : s);
+    }
+  } catch (e) {}
+  s = s.trim();
+  if (/^ocp:[0-9a-f]{64}$/i.test(s)) return s.toLowerCase();
+  const name = s.replace(/^@/, '').toLowerCase();
+  return /^[a-z0-9_]{3,20}$/.test(name) ? '@' + name : null;
+}
+
 function addByHandle() {
   const inp = document.getElementById('inp-add-handle');
   const st  = document.getElementById('add-handle-status');
   if (!inp) return;
   const raw = inp.value.trim();
   if (!raw) return;
+  const target = _parseContactInput(raw);
+  if (!target) { if (st) st.textContent = 'Use @username or an ocp: link'; return; }
   if (st) st.textContent = 'Looking up…';
-  _resolveAndAct(raw, 'add');
+  _resolveAndAct(target, 'add');
+}
+
+// A shared link such as https://opencall.space/?add=@alice (or a scanned QR) adds the contact.
+function _handleAddParam() {
+  try {
+    const raw = new URLSearchParams(location.search).get('add');
+    if (!raw) return;
+    const target = _parseContactInput(raw);
+    history.replaceState(null, '', location.pathname);
+    if (target) _resolveAndAct(target, 'add');
+  } catch (e) {}
 }
 
 function _showMyCodeQR() {
-  const code = myNumericId || myIdentity?.ocp_address;
-  if (!code) { toast('Code not ready yet'); return; }
-  const label = myHandle ? '@' + myHandle + '  ·  ' + code : code;
+  const ocp = myIdentity?.ocp_address;
+  if (!ocp) { toast('Code not ready yet'); return; }
+  const uname = _myUsername() || myHandle;
+  // The QR carries a link that adds this account as a contact: username if there is one, else the ocp: address.
+  const code = location.origin + '/?add=' + encodeURIComponent(uname ? '@' + uname : ocp);
+  const label = uname ? '@' + uname : ocp.slice(0, 16) + '…';
   showQRCode(code);
   // Update caption inside the QR box to show handle too
   setTimeout(() => {
@@ -8906,7 +8947,7 @@ function renderContacts() {
     return;
   }
   list.innerHTML = '<ul class="contact-list">' + _contactsRenderCache.map((c, i) => {
-    const label = c.name || c.number || (c.ocp ? c.ocp.slice(4, 16) + '…' : '?');
+    const label = (c.ocp && !c.number) ? _displayPeer(c.name, c.ocp) : (c.name || c.number || '?');
     const sub   = (c.number && c.name !== c.number) ? c.number
                 : c.ocp ? c.ocp.slice(4, 22) + '…' : '';
     const dir   = _CI_DIR[c.direction] || null;
@@ -9887,6 +9928,7 @@ function initFlow() {
   initSignalServer(server, name);
   initSipUA();
   _dirSync();
+  _handleAddParam();
 }
 
 
