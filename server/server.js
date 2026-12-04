@@ -50,21 +50,12 @@ console.log('[SERVER] =============================');
 // ─────────────────────────────────────────────────────────────
 const registry  = new Map(); // "+14161234567" → WebSocket
 const metadata  = new Map(); // WebSocket       → { number, name, registeredAt }
-const relays    = new Map(); // relayId         → { ws, areaCode, country }
-const relayRegistry = new Map(); // key: WebSocket, value: { country, relay_mode, ocp_address, number, capacity }
 const callLog           = new Map(); // callId       → { from, to, startedAt }
 const pushSubscriptions = new Map(); // ocp_address  → Array<PushSubscription>  (one ocp = many devices)
 const pendingCalls      = new Map(); // callId        → { from, to, link, callerWs, ... }
-const wsToRelay         = new Map(); // ws               → relay ocp_address
-const sentAnswerLinks   = new Set(); // callId           → de-duplicate answer_link_ready
-const smsThreads        = new Map(); // `${relayId}|${cNumber}` → { aWs, aOcp, cNumber, relayId, threadId, lastActive }
 const ocpRegistry       = new Map(); // ocp_address             → WebSocket (online OCP users, for chat routing)
 const offlineChatQueue  = new Map(); // ocp_address             → [{from,ciphertext,iv,ecdh_pub,kind,mime,duration,filename,size,msgId,ts}]
 const OFFLINE_QUEUE_MAX = 100;       // max queued messages per recipient (drops oldest)
-const pendingUSSD       = new Map(); // callee           → { callId, from, channel }
-const simBankRegistry   = new Map(); // country          → WebSocket
-const telegramRegistry  = new Map(); // phone            → telegram chat ID
-const lineRegistry      = new Map(); // phone            → LINE user ID
 
 // ── Handle registry ────────────────────────────────────────────
 // Unified namespace: both @handles and OCP-XXXX-XXXX numeric IDs live here.
@@ -118,98 +109,6 @@ function loadPushSubs() {
     console.log('[PUSH] loaded', pushSubscriptions.size, 'ocp addresses from disk');
   } catch(e) { console.error('[PUSH] load failed:', e.message); }
 }
-
-// WhatsApp Web.js stubs — set waReady=true and assign waClient after
-// calling require('whatsapp-web.js') and authenticating
-let waReady  = false;
-let waClient = null;
-
-const gatewayNumbers = {
-  'CA': '+16470000001',
-  'US': '+13320000001',
-  'IN': '+918000000001',
-  'GB': '+442000000001',
-  'KE': '+254000000001',
-  'NG': '+234000000001',
-  'GH': '+233000000001',
-  'AU': '+610000000001',
-  'DE': '+490000000001',
-  'FR': '+330000000001',
-  'ZA': '+270000000001'
-};
-
-const COUNTRY_PLATFORMS = {
-  'IN': ['whatsapp','telegram','rcs'],
-  'BR': ['whatsapp','telegram','rcs'],
-  'NG': ['whatsapp','telegram','rcs'],
-  'KE': ['whatsapp','telegram','rcs'],
-  'ZA': ['whatsapp','telegram','rcs'],
-  'PK': ['whatsapp','telegram','rcs'],
-  'ID': ['whatsapp','line','telegram'],
-  'MX': ['whatsapp','telegram','rcs'],
-  'AR': ['whatsapp','telegram','rcs'],
-  'EG': ['whatsapp','viber','telegram'],
-  'SA': ['whatsapp','telegram','rcs'],
-  'AE': ['whatsapp','telegram','rcs'],
-  'DE': ['whatsapp','telegram','rcs'],
-  'IT': ['whatsapp','telegram','rcs'],
-  'ES': ['whatsapp','telegram','rcs'],
-  'GB': ['whatsapp','rcs','telegram'],
-  'CA': ['whatsapp','rcs','telegram'],
-  'AU': ['whatsapp','rcs','telegram'],
-  'US': ['rcs','imessage','whatsapp','telegram'],
-  'RU': ['telegram','whatsapp','viber'],
-  'UA': ['telegram','viber','whatsapp'],
-  'PH': ['viber','whatsapp','telegram'],
-  'MM': ['viber','whatsapp','telegram'],
-  'GR': ['viber','whatsapp','telegram'],
-  'RO': ['viber','whatsapp','telegram'],
-  'RS': ['viber','whatsapp','telegram'],
-  'JP': ['line','telegram','whatsapp'],
-  'TH': ['line','whatsapp','telegram'],
-  'TW': ['line','whatsapp','telegram'],
-  'KR': ['kakaotalk','telegram','whatsapp'],
-  'CN': ['wechat','line','telegram'],
-  'IR': ['telegram','whatsapp','rcs'],
-};
-
-const PREFIX_TO_COUNTRY = {
-  '+1416':'CA', '+1647':'CA', '+1604':'CA',
-  '+1403':'CA', '+1514':'CA', '+1613':'CA',
-  '+1':   'US',
-  '+44':  'GB',
-  '+91':  'IN',
-  '+86':  'CN',
-  '+81':  'JP',
-  '+82':  'KR',
-  '+66':  'TH',
-  '+886': 'TW',
-  '+62':  'ID',
-  '+63':  'PH',
-  '+95':  'MM',
-  '+7':   'RU',
-  '+380': 'UA',
-  '+30':  'GR',
-  '+40':  'RO',
-  '+381': 'RS',
-  '+49':  'DE',
-  '+39':  'IT',
-  '+34':  'ES',
-  '+33':  'FR',
-  '+55':  'BR',
-  '+52':  'MX',
-  '+57':  'CO',
-  '+54':  'AR',
-  '+234': 'NG',
-  '+254': 'KE',
-  '+27':  'ZA',
-  '+20':  'EG',
-  '+966': 'SA',
-  '+971': 'AE',
-  '+92':  'PK',
-  '+61':  'AU',
-  '+98':  'IR',
-};
 
 // ─────────────────────────────────────────────────────────────
 //  Utilities
@@ -265,15 +164,6 @@ function log(icon, ...args) {
   console.log(`[${time}] ${icon}`, ...args);
 }
 
-function normalizeNumber(num) {
-  if (!num) return '';
-  // strip spaces, dashes, brackets — leave digits and leading +
-  let n = String(num).replace(/[\s\-\(\)]/g, '');
-  // ensure starts with +
-  if (!n.startsWith('+')) n = '+' + n;
-  return n;
-}
-
 function makeCallId() {
   return `call_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -285,11 +175,6 @@ function makeCallId() {
 // message bodies) and the message proceeds. STRICT_SIG=1 enforces.
 const STRICT_SIG = process.env.STRICT_SIG === '1';
 console.log('[SERVER] STRICT_SIG =', STRICT_SIG ? 'ENFORCE' : 'log-only');
-
-// Legacy SIM-bank / Android-relay bridge. Any socket could register as one without
-// authentication, so it is off unless LEGACY_RELAY=1.
-const LEGACY_RELAY = process.env.LEGACY_RELAY === '1';
-console.log('[SERVER] LEGACY_RELAY =', LEGACY_RELAY ? 'ENABLED (register_relay / register_simbank accepted)' : 'disabled (register_relay / register_simbank refused)');
 
 function sigWarn(type, ocp, what) {
   console.warn('[SIGWARN]', type, String(ocp || '').slice(0, 12), what || '');
@@ -332,13 +217,13 @@ function ocpOf(ws, claimed, type) {
   return claimed || null;
 }
 
-// Guest sockets (key 'link:...'), relay sockets and sim-bank sockets have their own channels.
+// Guest sockets (key 'link:...') have their own channel.
 function isExemptSocket(ws) {
-  return !!(ws._linkGuest || relayRegistry.has(ws) || [...simBankRegistry.values()].includes(ws));
+  return !!ws._linkGuest;
 }
 // An unregistered (unproven) socket may only send these.
 const UNREGISTERED_OK = new Set([
-  'register', 'register_relay', 'register_simbank', 'join_call', 'guest_call',
+  'register', 'join_call', 'guest_call',
   'ping', 'pong', 'sdp_offer', 'sdp_answer', 'ice', 'hangup'
 ]);
 
@@ -463,292 +348,6 @@ function dropWake(callId) {
   return w;
 }
 
-function findRelay(targetE164, excludeWs) {
-  const targetCountry = detectCountry(targetE164);
-  console.log('[RELAY] Looking for relay in country:', targetCountry);
-  console.log('[RELAY] Total relays registered:', relayRegistry.size);
-
-  for (const [relayWs, relay] of relayRegistry.entries()) {
-    if (relayWs === excludeWs) continue;
-    if (relayWs.readyState !== 1) continue; // not open
-    if (relay.country === targetCountry) {
-      console.log('[RELAY] Found relay:', relay.ocp_address, 'in', targetCountry);
-      return { ws: relayWs, relay };
-    }
-  }
-  console.log('[RELAY] No relay found in', targetCountry);
-  return null;
-}
-
-function findBestRelay(targetNumber, country) {
-  if (relays.size === 0) return null;
-  const prefix = targetNumber.slice(0, 5);
-  for (const [relayId, relay] of relays) {
-    if (relay.areaCode && relay.areaCode === prefix) return { relayId, ...relay };
-  }
-  if (country) {
-    for (const [relayId, relay] of relays) {
-      if (relay.country === country) return { relayId, ...relay };
-    }
-  }
-  const [relayId, relay] = relays.entries().next().value;
-  return { relayId, ...relay };
-}
-
-function findSmsCapableRelay(country) {
-  for (const [relayId, relay] of relays.entries()) {
-    if (relay.ws?.readyState !== 1) continue;
-    if (relay.country !== country) continue;
-    if (!relay.caps?.includes('sms')) continue;
-    return { relayId, ...relay };
-  }
-  return null;
-}
-
-function detectCountryFromNumber(number) {
-  const prefixes = {
-    '+1416': 'CA', '+1647': 'CA', '+1905': 'CA',
-    '+1604': 'CA', '+1403': 'CA', '+1514': 'CA',
-    '+1':    'US',
-    '+44':   'GB',
-    '+91':   'IN',
-    '+254':  'KE',
-    '+61':   'AU',
-    '+49':   'DE',
-    '+33':   'FR',
-    '+234':  'NG',
-    '+27':   'ZA'
-  };
-  for (const [prefix, country] of Object.entries(prefixes)) {
-    if (number.startsWith(prefix)) return country;
-  }
-  return null;
-}
-
-async function sendFreeNotifications(toNumber, fromName, link) {
-  const results = [];
-
-  // Method 1: ntfy.sh push (free, no account)
-  const topic = 'ocp-' + toNumber.replace(/\D/g, '');
-  try {
-    await fetch('https://ntfy.sh/' + topic, {
-      method: 'POST',
-      headers: {
-        'Title':    fromName + ' is calling you free',
-        'Priority': 'urgent',
-        'Tags':     'phone',
-        'Click':    link
-      },
-      body: 'Tap to answer — no app needed'
-    });
-    results.push('ntfy');
-  } catch(e) {}
-
-  // Method 2: Textbelt free SMS (1 per day per IP)
-  try {
-    await fetch('https://textbelt.com/text', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        phone:   toNumber,
-        message: fromName + ' is calling you free. Tap: ' + link,
-        key:     'textbelt'
-      })
-    });
-    results.push('sms');
-  } catch(e) {}
-
-  log('📲', 'Notifications sent via:', results.join(', ') || 'none');
-  return results;
-}
-
-function detectCountry(number) {
-  const sorted = Object.keys(PREFIX_TO_COUNTRY)
-    .sort((a, b) => b.length - a.length);
-  for (const prefix of sorted) {
-    if (number.startsWith(prefix)) return PREFIX_TO_COUNTRY[prefix];
-  }
-  return null;
-}
-
-function getPlatformOrder(number) {
-  const country = detectCountry(number);
-  log('🌍', 'Detected country for', number, ':', country || 'unknown');
-  return COUNTRY_PLATFORMS[country] || ['whatsapp','telegram','viber','rcs'];
-}
-
-// Legacy outbound notifications (ntfy.sh, textbelt, Telegram, Viber, LINE, WhatsApp) put the
-// callee's number in third-party requests: off unless LEGACY_NOTIFY=1.
-const LEGACY_NOTIFY = process.env.LEGACY_NOTIFY === '1';
-
-async function notifyViaPlatform(platform, toNumber, fromName, link) {
-  if (!LEGACY_NOTIFY) return false;
-  const msg = `${fromName} is calling you free on OpenCall.\n` +
-              `Tap to answer — no app needed:\n${link}`;
-
-  switch(platform) {
-
-    case 'whatsapp': {
-      if (!waReady) return false;
-      try {
-        const chatId = toNumber.replace('+', '').replace(/\s/g, '') + '@c.us';
-        await waClient.sendMessage(chatId,
-          `📞 *${fromName} is calling you free*\n\n` +
-          `Tap to answer (no install needed):\n${link}\n\n` +
-          `_Free call via OpenCall Protocol_`
-        );
-        log('✓', 'Notified via WhatsApp');
-        return true;
-      } catch(e) {
-        log('✗', 'WhatsApp failed:', e.message);
-        return false;
-      }
-    }
-
-    case 'telegram': {
-      if (!process.env.TELEGRAM_BOT_TOKEN) return false;
-      try {
-        const chatId = telegramRegistry.get(toNumber);
-        if (!chatId) return false;
-        const text = encodeURIComponent(
-          `📞 *${fromName} is calling you free*\n\nTap to answer:\n${link}`
-        );
-        const r = await fetch(
-          `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}` +
-          `/sendMessage?chat_id=${chatId}&text=${text}&parse_mode=Markdown`
-        );
-        const d = await r.json();
-        if (d.ok) { log('✓', 'Notified via Telegram'); return true; }
-        return false;
-      } catch(e) { return false; }
-    }
-
-    case 'viber': {
-      if (!process.env.VIBER_TOKEN) return false;
-      try {
-        const r = await fetch('https://chatapi.viber.com/pa/send_message', {
-          method: 'POST',
-          headers: {
-            'X-Viber-Auth-Token': process.env.VIBER_TOKEN,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            receiver: toNumber.replace('+', ''),
-            type: 'text',
-            text: msg,
-            keyboard: {
-              Type: 'keyboard',
-              Buttons: [{
-                ActionType: 'open-url',
-                ActionBody: link,
-                Text: '📞 Answer Call',
-                BgColor: '#c8f55a'
-              }]
-            }
-          })
-        });
-        const d = await r.json();
-        if (d.status === 0) { log('✓', 'Notified via Viber'); return true; }
-        return false;
-      } catch(e) { return false; }
-    }
-
-    case 'line': {
-      if (!process.env.LINE_TOKEN) return false;
-      try {
-        const userId = lineRegistry.get(toNumber);
-        if (!userId) return false;
-        const r = await fetch('https://api.line.me/v2/bot/message/push', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${process.env.LINE_TOKEN}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            to: userId,
-            messages: [{
-              type: 'template',
-              altText: `${fromName} is calling you`,
-              template: {
-                type: 'buttons',
-                text: `${fromName} is calling you free`,
-                actions: [{ type: 'uri', label: 'Answer Call', uri: link }]
-              }
-            }]
-          })
-        });
-        if (r.ok) { log('✓', 'Notified via LINE'); return true; }
-        return false;
-      } catch(e) { return false; }
-    }
-
-    case 'rcs': {
-      try {
-        await fetch(`https://ntfy.sh/ocp-${toNumber.replace(/\D/g, '')}`, {
-          method: 'POST',
-          headers: {
-            'Title':    `${fromName} is calling you`,
-            'Priority': 'urgent',
-            'Tags':     'phone',
-            'Click':    link
-          },
-          body: 'Tap to answer — no app needed'
-        });
-        log('✓', 'Notified via RCS/ntfy');
-        return true;
-      } catch(e) { return false; }
-    }
-
-    default:
-      return false;
-  }
-}
-
-async function smartNotify(toNumber, fromName, link, countryOverride) {
-  if (!LEGACY_NOTIFY) return [];   // the caller still gets answer_link_ready; nothing is sent to anyone
-  const country   = countryOverride || detectCountry(toNumber);
-  const platforms = (country && COUNTRY_PLATFORMS[country])
-    ? COUNTRY_PLATFORMS[country]
-    : getPlatformOrder(toNumber);
-  const results   = [];
-
-  log('📲', 'Trying platforms in order:', platforms.join(', '), '| country:', country || 'unknown');
-
-  for (const platform of platforms) {
-    const sent = await notifyViaPlatform(platform, toNumber, fromName, link);
-    if (sent) {
-      results.push(platform);
-      if (results.length >= 2) break;
-    }
-  }
-
-  // Always fire ntfy as a silent background push regardless of above
-  try {
-    await fetch(`https://ntfy.sh/ocp-${toNumber.replace(/\D/g, '')}`, {
-      method: 'POST',
-      headers: {
-        'Title':    `${fromName} is calling`,
-        'Priority': 'urgent',
-        'Click':    link
-      },
-      body: 'Free call waiting'
-    });
-  } catch(e) {}
-
-  log('📲', 'Smart notify complete:', results.join(', ') || 'caller shares manually');
-  return results;
-}
-
-function generateAnswerLink(callId, fromName, fromNumber) {
-  const base   = 'https://opencall-server.vercel.app/answer';
-  const params = new URLSearchParams({
-    call:   callId,
-    from:   fromName   || 'Caller',
-    number: fromNumber || ''
-  });
-  return base + '?' + params.toString();
-}
-
 // ─────────────────────────────────────────────────────────────
 //  HTTP server — health check + stats endpoint
 // ─────────────────────────────────────────────────────────────
@@ -788,56 +387,6 @@ const server = http.createServer((req, res) => {
   if (calllink.handleHttp(req, res)) return;
   if (rates.handleHttp(req, res)) return;
 
-  // ── CORS preflight for /relay-log ────────────────────────────
-  if (req.method === 'OPTIONS' && req.url === '/relay-log') {
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    res.writeHead(200);
-    res.end();
-    return;
-  }
-
-  // ── Relay WebView remote log ingestion ────────────────────────
-  if (req.method === 'POST' && req.url === '/relay-log') {
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    if (!httpRateOk('relaylog|' + httpClientIp(req), 30, 60 * 1000)) {
-      res.writeHead(429, { 'Content-Type': 'text/plain' });
-      res.end('rate_limited');
-      return;
-    }
-    let body = '';
-    let tooBig = false;
-    req.on('data', d => {
-      if (tooBig) return;
-      body += d;
-      if (body.length > 8 * 1024) {                       // 8 KB cap
-        tooBig = true;
-        res.writeHead(413, { 'Content-Type': 'text/plain' });
-        res.end('too large');
-        req.destroy();
-      }
-    });
-    req.on('end', () => {
-      if (tooBig) return;
-      try {
-        const entry = JSON.parse(body);
-        const prefix = { ok: '✅', err: '❌', warn: '⚠️', info: '📋' }[entry.type] || '📋';
-        console.log(
-          '[RELAY-LOG]', prefix,
-          entry.t ? entry.t.slice(11, 19) : '',
-          entry.msg || '',
-          entry.callId ? '| call:' + entry.callId.slice(-6) : ''
-        );
-      } catch(e) {
-        console.log('[RELAY-LOG] parse error:', body.slice(0, 100));
-      }
-      res.writeHead(200, { 'Content-Type': 'text/plain' });
-      res.end('ok');
-    });
-    return;
-  }
-
   if (req.url.startsWith("/call-info")) {
     if (!httpRateOk('callinfo|' + httpClientIp(req), 30, 60 * 1000)) {
       res.writeHead(429);
@@ -858,53 +407,6 @@ const server = http.createServer((req, res) => {
       res.writeHead(404);
       res.end(JSON.stringify({ found: false }));
     }
-    return;
-  }
-
-  if (req.method === 'POST' && req.url === '/internal/bridge') {
-    const peer = req.socket.remoteAddress || '';
-    const loopback = peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1';
-    // Direct local calls only: a request that came through nginx carries x-real-ip / x-forwarded-for.
-    if (!loopback || req.headers['x-real-ip'] || req.headers['x-forwarded-for']) {
-      res.writeHead(404);
-      res.end(JSON.stringify({ error: 'not found' }));
-      return;
-    }
-    let body = '';
-    req.on('data', d => body += d);
-    req.on('end', () => {
-      try {
-        const { callId, callee, channel } = JSON.parse(body);
-        log('USSD bridge request', callId, callee, channel);
-
-        // Find the caller's WebSocket from pending calls
-        const pending = pendingCalls.get(callId);
-        if (!pending) {
-          res.writeHead(404);
-          res.end(JSON.stringify({ error: 'callId not found' }));
-          return;
-        }
-
-        // Find callee WebSocket if they opened the link
-        const normCallee = normalizeNumber(callee);
-        const calleeWs = [...metadata.entries()]
-          .find(([ws, m]) => normalizeNumber(m.number) === normCallee)?.[0];
-
-        if (calleeWs) {
-          // They opened the app — send call.ring
-          send(calleeWs, { type: 'call.ring', callId, from: pending.from });
-        } else {
-          // They haven't opened app yet — store for when they do
-          pendingUSSD.set(callee, { callId, from: pending.from, channel });
-        }
-
-        res.writeHead(200);
-        res.end(JSON.stringify({ status: 'bridging', callId }));
-      } catch(e) {
-        res.writeHead(400);
-        res.end(JSON.stringify({ error: e.message }));
-      }
-    });
     return;
   }
 
@@ -979,17 +481,11 @@ const server = http.createServer((req, res) => {
     res.writeHead(200);
     res.end(JSON.stringify({
       status:      "alive",
-      registered:  registry.size,
-      relays:      relays.size,
+      registered:  ocpRegistry.size,
       activeCalls: callLog.size,
       uptime:      Math.floor(process.uptime()),
       version:     "1.0.0"
     }));
-
-  } else if (req.url === '/relays') {
-    // counts only: no countries, addresses or timestamps
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ count: relayRegistry.size }));
 
   } else {
     res.writeHead(404);
@@ -1025,10 +521,10 @@ wss.on("connection", (ws, req) => {
   });
 
   ws.on('message', async (data) => {
-    // Per-socket limiter: 200 messages / 10 s (relay sockets: 1000), then close.
+    // Per-socket limiter: 200 messages / 10 s, then close.
     const now = Date.now();
     if (!ws._rl || now - ws._rl.t > 10000) ws._rl = { t: now, n: 0 };
-    if (++ws._rl.n > (relayRegistry.has(ws) ? 1000 : 200)) {
+    if (++ws._rl.n > 200) {
       console.warn('[SIGWARN] rate limit — closing socket', String(ws._ocp || '').slice(0, 12));
       ws.close(1008, 'rate_limited');
       return;
@@ -1046,79 +542,6 @@ wss.on("connection", (ws, req) => {
 
   ws.on('close', (code, reason) => {
     const meta = metadata.get(ws);
-    const isRelay = relayRegistry.has(ws);
-
-    if (isRelay) {
-      const relay = relayRegistry.get(ws);
-      relayRegistry.delete(ws);
-      wsToRelay.delete(ws);
-      metadata.delete(ws);
-      console.log('[RELAY] Relay WS closed:', relay?.country, code, reason);
-      let closedRelayId = null;
-      for (const [id, r] of relays) {
-        if (r.ws === ws) { relays.delete(id); closedRelayId = id; break; }
-      }
-      if (closedRelayId) {
-        for (const [key, thread] of smsThreads.entries()) {
-          if (thread.relayId === closedRelayId) smsThreads.delete(key);
-        }
-      }
-
-      for (const [callId, call] of pendingCalls.entries()) {
-        if (call.relayWs !== ws) continue;
-
-        if (call.state === 'connected') {
-          // Give relay 10 s to reconnect before ending the call
-          const callStateAtClose = call.state;
-          const iceStateAtClose  = call.iceState || 'unknown';
-          console.log('[RELAY] Active call lost relay WS — waiting 10s... iceState:', iceStateAtClose);
-          setTimeout(() => {
-            const stillThere = pendingCalls.get(callId);
-            if (stillThere && stillThere.relayWs === ws) {
-              console.log('[RELAY] Grace expired. state:', callStateAtClose, 'iceState:', iceStateAtClose);
-              try {
-                if (call.callerWs?.readyState === 1) {
-                  call.callerWs.send(JSON.stringify({
-                    type: 'relay_error',
-                    callId,
-                    reason: 'relay_disconnected',
-                    message: 'Relay disconnected'
-                  }));
-                }
-              } catch(e) {}
-              pendingCalls.delete(callId);
-            } else {
-              console.log('[RELAY] Call still active — relay recovered');
-            }
-          }, 10000);
-        } else {
-          // Not yet connected — fail immediately and offer fallback link
-          console.log('[RELAY] Pre-call relay disconnect — failing immediately');
-          try {
-            if (call.callerWs?.readyState === 1) {
-              const joinURL = 'https://opencall-server.vercel.app/answer?call=' + callId;
-              call.callerWs.send(JSON.stringify({
-                type: 'relay_error',
-                callId,
-                reason: 'relay_disconnected',
-                message: 'Relay disconnected before call connected'
-              }));
-              if (!sentAnswerLinks.has(callId)) {
-                sentAnswerLinks.add(callId);
-                setTimeout(() => sentAnswerLinks.delete(callId), 60000);
-                call.callerWs.send(JSON.stringify({
-                  type: 'answer_link_ready',
-                  callId,
-                  link: joinURL
-                }));
-              }
-            }
-          } catch(e) {}
-          pendingCalls.delete(callId);
-        }
-      }
-      return;
-    }
 
     // Normal user disconnect
     // Reconnect race: when the same user re-registered on a new socket, this (old)
@@ -1163,10 +586,7 @@ function getCallRole(ws, call) {
   // Fast path: direct reference match
   if (ws === call.callerWs) return 'caller';
   if (ws === call.relayWs)  return 'relay';
-  // Fallback 1: match by ocp_address (survives ws reconnect)
-  const wsOcp = wsToRelay.get(ws);
-  if (wsOcp && wsOcp === call.relayOcpAddress) return 'relay';
-  // Fallback 2: match by _ocpId assigned at connection time
+  // Fallback: match by: match by _ocpId assigned at connection time
   if (ws._ocpId && ws._ocpId === call.relayWsId)  return 'relay';
   if (ws._ocpId && ws._ocpId === call.callerWsId) return 'caller';
   return null;
@@ -1214,72 +634,6 @@ async function handle(ws, msg) {
   const sigValid = await verifySignature(msg);
   if (!sigValid) {
     log('!', 'invalid signature from', msg.from);
-    return;
-  }
-
-  // ── EARLY-RETURN RELAY HANDLERS ──────────────────────────────
-  // Placed before switch so field-name variants (callId/call_id/id) are
-  // handled correctly regardless of which the APK sends.
-
-  if (msg.type === 'relay_ringing') {
-    const callId = msg.callId || msg.call_id || msg.id;
-    const call   = pendingCalls.get(callId);
-    console.log('[RELAY_RINGING] callId:', callId, 'call found:', !!call);
-    if (call && call.callerWs?.readyState === 1) {
-      call.callerWs.send(JSON.stringify({ type: 'relay_ringing', callId }));
-      console.log('[RELAY_RINGING] ✅ forwarded to A');
-    }
-    return;
-  }
-
-  if (msg.type === 'relay_ready') {
-    const callId = msg.callId || msg.call_id || msg.id;
-    console.log('[RELAY_READY] received. callId:', callId);
-    console.log('[RELAY_READY] pendingCalls size:', pendingCalls.size);
-    console.log('[RELAY_READY] pendingCalls keys:', [...pendingCalls.keys()]);
-    const call = pendingCalls.get(callId);
-    console.log('[RELAY_READY] call found:', !!call);
-    if (call) {
-      console.log('[RELAY_READY] callerWs open:', call.callerWs?.readyState === 1);
-      console.log('[RELAY_READY] state:', call.state);
-    }
-    if (!call) {
-      console.log('[RELAY_READY] ❌ no pending call found for:', callId);
-      return;
-    }
-    call.state       = 'connected';
-    call.iceState    = 'negotiating';
-    call.connectedAt = Date.now();
-    if (call.timeout) clearTimeout(call.timeout);
-    console.log('[RELAY] C answered — starting WebRTC between A and B');
-    // Tell A: start WebRTC as OFFERER
-    try {
-      if (call.callerWs?.readyState === 1) {
-        call.callerWs.send(JSON.stringify({
-          type:   'relay_connected',
-          callId,
-          role:   'caller'   // A creates offer
-        }));
-        console.log('[RELAY_READY] ✅ relay_connected sent to A (role: caller)');
-      } else {
-        console.log('[RELAY_READY] ❌ callerWs not open:', call.callerWs?.readyState);
-      }
-    } catch(e) {
-      console.log('[RELAY_READY] ❌ send error:', e.message);
-    }
-    // Tell B: wait for offer as ANSWERER
-    try {
-      if (call.relayWs?.readyState === 1) {
-        call.relayWs.send(JSON.stringify({
-          type:   'start_webrtc',
-          callId,
-          role:   'relay'    // B answers
-        }));
-        console.log('[RELAY_READY] ✅ start_webrtc sent to B (role: relay)');
-      }
-    } catch(e) {
-      console.log('[RELAY_READY] ❌ start_webrtc send error:', e.message);
-    }
     return;
   }
 
@@ -1496,62 +850,6 @@ async function handle(ws, msg) {
     }
 
 
-    // ── REGISTER_RELAY ────────────────────────────────────────
-    // Android relay app registers itself as available to bridge calls
-    case "register_relay": {
-      if (!LEGACY_RELAY) {
-        sigWarn('register_relay', ws._ocp || '', 'refused: LEGACY_RELAY is off');
-        return send(ws, { type: 'error', reason: 'legacy_relay_disabled' });
-      }
-      const relayId  = msg.relayId || `relay_${Math.random().toString(36).slice(2, 10)}`;
-      const areaCode = msg.areaCode || null;   // e.g. "+1416"
-      const country  = msg.country  || null;   // e.g. "CA"
-      const caps     = Array.isArray(msg.caps) ? msg.caps : [];
-
-      relays.set(relayId, { ws, areaCode, country, relay_mode: msg.relay_mode || 'both', caps, registeredAt: Date.now() });
-      metadata.set(ws, { relayId, areaCode, country, relay_mode: msg.relay_mode || 'both', caps });
-
-      console.log('[RELAY] New relay registered:', {
-        country: msg.country,
-        relay_mode: msg.relay_mode,
-        caps,
-        ocp_address: msg.ocp_address,
-        number: msg.number
-      });
-      relayRegistry.set(ws, {
-        country: msg.country || detectCountry(msg.number || ''),
-        relay_mode: msg.relay_mode || 'both',
-        caps,
-        ocp_address: msg.ocp_address || '',
-        number: normalizeNumber(msg.number || ''),
-        capacity: msg.capacity || 3,
-        registeredAt: Date.now()
-      });
-      wsToRelay.set(ws, msg.ocp_address || '');
-
-      send(ws, { type: "relay_registered", relayId });
-      log("✓", "relay registered", relayId, country, areaCode);
-
-      // Update any pending calls that match this relay's ocp_address.
-      // Handles reconnect: new ws object, same relay identity.
-      if (msg.ocp_address) {
-        for (const [callId, call] of pendingCalls.entries()) {
-          if (call.relayOcpAddress === msg.ocp_address) {
-            console.log('[RELAY] Updating pending call ws after reconnect:', callId.slice(-6));
-            call.relayWs   = ws;
-            call.relayWsId = ws._ocpId;
-            // Re-send start_webrtc so B can restart negotiation on the new socket
-            try {
-              ws.send(JSON.stringify({ type: 'start_webrtc', callId, role: 'relay' }));
-              console.log('[RELAY] Re-sent start_webrtc after reconnect');
-            } catch(e) {}
-          }
-        }
-      }
-
-      break;
-    }
-
     // ── PUSH_SUBSCRIBE ────────────────────────────────────────
     // msg: { ocp: string, subscription: PushSubscriptionJSON | string }
     // One ocp address may have many subscriptions (multiple devices/browsers).
@@ -1697,17 +995,6 @@ async function handle(ws, msg) {
       break;
     }
 
-    // ── RELAY_ANSWERED ────────────────────────────────────────
-    // Relay phone reports the GSM call was picked up
-    case "relay_answered": {
-      const call = callLog.get(msg.callId);
-      if (!call) return;
-      const callerWs = registry.get(call.from);
-      if (callerWs) send(callerWs, { type: "answered", callId: msg.callId, mode: "relay" });
-      log("✓", "relay answered:", msg.callId);
-      break;
-    }
-
     // ── REJECT ────────────────────────────────────────────────
     case "reject": {
       // msg.from is the caller's key as named by the client; the server's own
@@ -1765,27 +1052,6 @@ async function handle(ws, msg) {
       break;
     }
 
-    // ── RELAY AUDIO BRIDGE SIGNALING ─────────────────────────
-    // Relay and caller exchange WebRTC SDP through server
-    case "relay_sdp_offer":
-    case "relay_sdp_answer":
-    case "relay_ice": {
-      const call = callLog.get(msg.callId);
-      if (!call) return;
-
-      // if message is from relay → forward to caller
-      // if message is from caller → forward to relay
-      const isFromRelay = !metadata.get(ws)?.number;
-
-      if (isFromRelay) {
-        const callerWs = registry.get(call.from);
-        if (callerWs) send(callerWs, msg);
-      } else {
-        if (call.relayWs) send(call.relayWs, msg);
-      }
-      break;
-    }
-
     // ── JOIN_CALL ─────────────────────────────────────────────
     // Link callee opens answer page and joins via callId
     case 'join_call': {
@@ -1824,230 +1090,6 @@ async function handle(ws, msg) {
         clearInterval(pending.keepaliveInterval);
       }
       log('✓', 'link callee joined call:', msg.callId);
-      break;
-    }
-
-    // ── REGISTER_SIMBANK ──────────────────────────────────────
-    case 'register_simbank': {
-      if (!LEGACY_RELAY) {
-        sigWarn('register_simbank', ws._ocp || '', 'refused: LEGACY_RELAY is off');
-        return send(ws, { type: 'error', reason: 'legacy_relay_disabled' });
-      }
-      const country = msg.country;
-      if (country) {
-        simBankRegistry.set(country, ws);
-        log('✓', 'SIM bank registered for', country);
-        send(ws, { type: 'simbank_registered', country });
-      }
-      break;
-    }
-
-    // ── LINK_TELEGRAM ─────────────────────────────────────────
-    case 'link_telegram': {
-      const meta = metadata.get(ws);
-      if (meta?.number && msg.chatId) {
-        telegramRegistry.set(meta.number, msg.chatId);
-        log('✓', 'Telegram linked for', meta.number);
-        send(ws, { type: 'linked', platform: 'telegram' });
-      }
-      break;
-    }
-
-    // ── LINK_LINE ─────────────────────────────────────────────
-    case 'link_line': {
-      const meta = metadata.get(ws);
-      if (meta?.number && msg.userId) {
-        lineRegistry.set(meta.number, msg.userId);
-        log('✓', 'LINE linked for', meta.number);
-        send(ws, { type: 'linked', platform: 'line' });
-      }
-      break;
-    }
-
-    // ── RELAY_SMS ─────────────────────────────────────────────
-    // Caller routes through a relay that sends an SMS invite
-    case 'relay_sms': {
-      const callerMeta = metadata.get(ws);
-      if (!callerMeta?.number) {
-        return send(ws, { type: 'error', reason: 'not_registered' });
-      }
-
-      const to     = normalizeNumber(msg.to);
-      const callId = makeCallId();
-
-      if (!to) {
-        return send(ws, { type: 'error', reason: 'invalid_number' });
-      }
-
-      const targetCountry = detectCountry(to);
-
-      // Find a relay in the target country that supports SMS
-      let smsRelay = null;
-      for (const [, relay] of relays) {
-        if (relay.country === targetCountry &&
-            (relay.relay_mode === 'sms' || relay.relay_mode === 'both') &&
-            relay.ws?.readyState === 1) {
-          smsRelay = relay;
-          break;
-        }
-      }
-
-      if (!smsRelay) {
-        return send(ws, { type: 'error', reason: 'no_sms_relay_available' });
-      }
-
-      const joinURL = 'https://opencall.net/join/' + callId;
-
-      send(smsRelay.ws, {
-        type:         'relay_sms',
-        callId,
-        targetNumber: to,
-        callerName:   'OpenCall',
-        joinURL
-      });
-
-      send(ws, {
-        type:    'sms_routing',
-        status:  'sending',
-        message: 'Sending SMS invite via relay...'
-      });
-
-      pendingCalls.set(callId, {
-        from:      callerMeta.number,
-        fromName:  callerMeta.name,
-        to,
-        callerWs:  ws,
-        createdAt: Date.now()
-      });
-      setTimeout(() => pendingCalls.delete(callId), 15 * 60 * 1000);
-
-      log('📱', `relay_sms ${callerMeta.number} → ${to} via ${targetCountry} relay (${callId})`);
-      break;
-    }
-
-    // ── SMS_SENT ──────────────────────────────────────────────
-    // Relay confirms it sent the SMS — forward delivery status to caller
-    case 'sms_sent': {
-      const call = pendingCalls.get(msg.callId) || callLog.get(msg.callId);
-      if (!call) break;
-      const callerWs = call.callerWs || registry.get(call.from);
-      if (callerWs) {
-        send(callerWs, { type: 'sms_delivered', callId: msg.callId, status: msg.status });
-      }
-      log('✓', 'sms_sent confirmed for', msg.callId, '| status:', msg.status);
-      break;
-    }
-
-    // ── SMS_SEND ──────────────────────────────────────────────
-    // A → server: send an SMS to C via a relay in C's country
-    case 'sms_send': {
-      const to      = normalizeNumber(msg.to);
-      const country = msg.country || detectCountry(to);
-
-      if (!to) {
-        return send(ws, { type: 'sms_status', threadId: msg.threadId || null, status: 'error', error: 'invalid_number' });
-      }
-
-      const relayResult = findSmsCapableRelay(country);
-      if (!relayResult) {
-        return send(ws, { type: 'sms_status', threadId: msg.threadId || null, status: 'no_relay' });
-      }
-
-      const { relayId } = relayResult;
-      const threadKey   = `${relayId}|${to}`;
-      const existing    = smsThreads.get(threadKey);
-
-      // Busy lock: a different A is actively using this (relay, cNumber) pair
-      if (existing && existing.aWs !== ws && existing.aWs?.readyState === 1) {
-        return send(ws, { type: 'sms_status', threadId: msg.threadId || null, status: 'busy' });
-      }
-
-      // Reuse stable threadId if same A already has a thread, else create one
-      const threadId = (existing?.aWs === ws && existing.threadId)
-        ? existing.threadId
-        : `sms_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-
-      smsThreads.set(threadKey, {
-        aWs:        ws,
-        aOcp:       ocpOf(ws, msg.from, 'relay_sms'),
-        cNumber:    to,
-        relayId,
-        threadId,
-        lastActive: Date.now()
-      });
-
-      send(relayResult.ws, { type: 'relay_sms', to, text: msg.text, threadId });
-      log('💬', `sms_send → relay ${relayId} | ${to} | thread ${threadId}`);
-      break;
-    }
-
-    // ── RELAY_SMS_STATUS ──────────────────────────────────────
-    // B → server: delivery status for an outbound SMS; forward to A
-    case 'relay_sms_status': {
-      for (const [, thread] of smsThreads.entries()) {
-        if (thread.threadId !== msg.threadId) continue;
-        thread.lastActive = Date.now();
-        if (thread.aWs?.readyState === 1) {
-          send(thread.aWs, {
-            type:     'sms_status',
-            threadId: msg.threadId,
-            status:   msg.status,
-            ...(msg.error ? { error: msg.error } : {})
-          });
-        }
-        break;
-      }
-      log('💬', 'relay_sms_status:', msg.threadId, msg.status);
-      break;
-    }
-
-    // ── RELAY_SMS_IN ──────────────────────────────────────────
-    // B → server: inbound SMS from C; route to the A that owns the thread
-    case 'relay_sms_in': {
-      const from      = normalizeNumber(msg.from);
-      const threadKey = `${msg.relayId}|${from}`;
-      const thread    = smsThreads.get(threadKey);
-      if (!thread) {
-        log('!', 'relay_sms_in: unmatched inbound sms from', from, 'relayId', msg.relayId);
-        break;
-      }
-      thread.lastActive = Date.now();
-      if (thread.aWs?.readyState === 1) {
-        send(thread.aWs, {
-          type:     'sms_in',
-          from:     msg.from,
-          text:     msg.text,
-          threadId: thread.threadId
-        });
-      }
-      log('💬', 'relay_sms_in:', from, '→ thread', thread.threadId);
-      break;
-    }
-
-    // ── CALL.INVITE ───────────────────────────────────────────
-    // USSD Go bridge sends this when a user dials in and presses 1
-    case 'call.invite': {
-      pendingCalls.set(msg.callId, { from: msg.from, to: msg.to, ts: Date.now() });
-      log('✓', 'USSD call.invite stored', msg.callId, msg.from, '→', msg.to);
-      break;
-    }
-
-    // relay_ringing and relay_ready are handled before the switch (early-return)
-    // ── RELAY_CALL_ENDED ──────────────────────────────────────
-    // B sends this when C hangs up the GSM call
-    case 'relay_call_ended': {
-      const call = pendingCalls.get(msg.callId);
-      if (call) {
-        console.log('[RELAY] C hung up. Notifying A. callId:', msg.callId);
-        try {
-          send(call.callerWs, {
-            type:   'call.hangup',
-            callId: msg.callId,
-            reason: 'callee_ended'
-          });
-        } catch(e) {}
-        pendingCalls.delete(msg.callId);
-      }
       break;
     }
 
@@ -2272,22 +1314,13 @@ setInterval(() => {
       console.log('[RELAY] Cleaned up stale call:', callId);
     }
   }
-  for (const [key, thread] of smsThreads.entries()) {
-    if (now - thread.lastActive > 30 * 60 * 1000) {
-      smsThreads.delete(key);
-      console.log('[SMS] Pruned idle thread:', key);
-    }
-  }
 }, 60000);
 
 // ─────────────────────────────────────────────────────────────
 //  Keep all WebSocket connections alive on Render free tier
 // ─────────────────────────────────────────────────────────────
 setInterval(() => {
-  const allClients = [
-    ...metadata.keys(),
-    ...relayRegistry.keys()
-  ];
+  const allClients = [...metadata.keys()];
   for (const client of allClients) {
     try {
       if (client.readyState === 1) {

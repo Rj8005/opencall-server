@@ -5,10 +5,6 @@
       "destination": "/answer.html"
     },
     {
-      "source": "/relay",
-      "destination": "/relay.html"
-    },
-    {
       "source": "/u/:name([a-z0-9_]{3,20})",
       "destination": "/u.html?u=:name"
     },
