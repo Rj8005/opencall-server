@@ -54,7 +54,6 @@ const relays    = new Map(); // relayId         → { ws, areaCode, country }
 const relayRegistry = new Map(); // key: WebSocket, value: { country, relay_mode, ocp_address, number, capacity }
 const callLog           = new Map(); // callId       → { from, to, startedAt }
 const pushSubscriptions = new Map(); // ocp_address  → Array<PushSubscription>  (one ocp = many devices)
-const numberToOcp       = new Map(); // e164          → ocp_address  (persists past WS disconnect for push lookup)
 const pendingCalls      = new Map(); // callId        → { from, to, link, callerWs, ... }
 const wsToRelay         = new Map(); // ws               → relay ocp_address
 const sentAnswerLinks   = new Set(); // callId           → de-duplicate answer_link_ready
@@ -225,13 +224,8 @@ function send(ws, obj) {
 // given OCP address (or phone number, resolved via numberToOcp).
 // Stale 410/404 subscriptions are pruned automatically. Returns the number
 // of subscriptions that accepted the push (0 if none / not found).
-async function sendPushNotification(ocpOrNumber, data, opts = { TTL: 86400, urgency: 'high' }) {
-  // Resolve phone number → ocp address if needed
-  let ocp = ocpOrNumber;
-  if (ocp && !ocp.startsWith('ocp:') && (ocp.startsWith('+') || /^\d/.test(ocp))) {
-    ocp = numberToOcp.get(ocp) || null;
-  }
-  if (!ocp) return 0;
+async function sendPushNotification(ocp, data, opts = { TTL: 86400, urgency: 'high' }) {
+  if (!ocp || !String(ocp).startsWith('ocp:')) return 0;
 
   const subs = pushSubscriptions.get(ocp);
   if (!subs || subs.length === 0) return 0;
@@ -421,6 +415,52 @@ function generateNumericId() {
     attempts++;
   } while (handles.has(id) && attempts < 200);
   return id; // e.g. "ocp-3721-9046"
+}
+
+// ── Directory / node helpers ───────────────────────────────────
+// Call and chat targets are an "ocp:<64 hex>" address or an @username. Usernames
+// resolve against the local handle table first, then GET /dir/u/<name> on ocp-node.
+const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
+const DIR_BASE = (process.env.OCP_DIR_URL || 'https://node.opencall.space').replace(/\/+$/, '');
+const dirCache = new Map();           // username -> { ocp|null, exp }
+let _dirWarned = false;
+
+async function dirLookup(name) {
+  const hit = dirCache.get(name);
+  if (hit && hit.exp > Date.now()) return hit.ocp;
+  let ocp = null;
+  try {
+    const res = await fetch(DIR_BASE + '/dir/u/' + encodeURIComponent(name), { signal: AbortSignal.timeout(3000) });
+    if (res.ok) {
+      const j = await res.json();
+      if (j && /^ocp:[0-9a-f]{64}$/i.test(j.ocp || '')) ocp = String(j.ocp).toLowerCase();
+    }
+  } catch (e) {
+    if (!_dirWarned) { _dirWarned = true; console.warn('[DIR] directory lookup unavailable:', e.message); }
+  }
+  if (dirCache.size > 5000) dirCache.delete(dirCache.keys().next().value);
+  dirCache.set(name, { ocp, exp: Date.now() + (ocp ? 5 * 60 * 1000 : 30 * 1000) });
+  return ocp;
+}
+
+async function resolveTarget(to) {
+  if (typeof to !== 'string') return null;
+  const t = to.trim();
+  if (/^ocp:[0-9a-f]{64}$/i.test(t)) return t.toLowerCase();
+  const name = t.replace(/^@/, '').toLowerCase();
+  if (!USERNAME_RE.test(name)) return null;
+  const local = handles.get(name);
+  if (local && local.ocp) return local.ocp;
+  return await dirLookup(name);
+}
+
+// Calls to a callee with no live socket wait here while the wake pushes land.
+const wakeCalls = new Map();          // callId -> { callee, incoming, callerWs, timer }
+const WAKE_WAIT_MS = 45 * 1000;
+function dropWake(callId) {
+  const w = wakeCalls.get(callId);
+  if (w) { clearTimeout(w.timer); wakeCalls.delete(callId); }
+  return w;
 }
 
 function findRelay(targetE164, excludeWs) {
@@ -1386,83 +1426,75 @@ async function handle(ws, msg) {
   switch (msg.type) {
 
     // ── REGISTER ─────────────────────────────────────────────
-    // Client claims a phone number on the network
+    // {type:"register", from:<ocp>, username, proof}. No phone number anywhere.
+    // proof = Ed25519(account key) over "register:<ocp>:<challenge>" (the challenge
+    // from the 'connected' message); "…:<username>" is accepted too.
     case "register": {
-      const number = normalizeNumber(msg.number);
-      const name   = (msg.name || "Unknown").slice(0, 40);
-
-      if (!number) {
-        return send(ws, { type: "error", reason: "invalid_number" });
+      const from = typeof msg.from === 'string' ? msg.from.toLowerCase() : '';
+      if (!/^ocp:[0-9a-f]{64}$/.test(from)) {
+        return send(ws, { type: "error", reason: "invalid_ocp" });
       }
+      const uname = typeof msg.username === 'string' && USERNAME_RE.test(msg.username) ? msg.username : '';
+      const name  = (uname || ocpToHandle.get(from) || ('ocp:' + from.slice(4, 12))).slice(0, 40);
 
-      // Identity proof: Ed25519 signature by the key behind msg.from over
-      // "register:<from>:<challenge>:<normalized number>".
-      const proofOk = !!(msg.from && msg.proof && ws._challenge &&
-        await verifyRawSig(msg.from, 'register:' + msg.from + ':' + ws._challenge + ':' + number, msg.proof));
+      const base = 'register:' + from + ':' + ws._challenge;
+      const proofOk = !!(msg.proof && ws._challenge &&
+        (await verifyRawSig(from, base, msg.proof) ||
+         (uname && await verifyRawSig(from, base + ':' + uname, msg.proof))));
       if (proofOk) {
         ws._proven = true;
-        ws._ocp = msg.from;
+        ws._ocp = from;
       } else if (STRICT_SIG) {
         send(ws, { type: 'error', reason: 'bad_proof' });
         ws.close(1008, 'bad_proof');
         return;
       } else {
-        sigWarn('register', msg.from, msg.proof ? 'invalid proof' : 'no proof');
-      }
-      // Only a proven socket's address is trusted; log-only mode keeps the old behaviour.
-      const regOcp = ws._proven ? ws._ocp : (msg.from || null);
-
-      // A number that already has an owner can only be re-registered by the same key.
-      // A different key never evicts the owner: logged in log-only mode, refused under STRICT_SIG=1.
-      const numberOwner = numberToOcp.get(number);
-      if (numberOwner && regOcp && numberOwner !== regOcp) {
-        sigWarn('register', regOcp, 'number already owned by another key (takeover attempt)');
-        if (STRICT_SIG) {
-          send(ws, { type: 'error', reason: 'number_taken' });
-          ws.close(1008, 'number_taken');
-          return;
-        }
+        sigWarn('register', from, msg.proof ? 'invalid proof' : 'no proof');
       }
 
-      // boot any existing socket for this number
-      if (registry.has(number)) {
-        const old = registry.get(number);
-        if (old !== ws) {
-          send(old, { type: "evicted", reason: "registered_on_another_device" });
-          old.close();
-        }
+      // One live socket per account: a new login replaces the previous one.
+      const prev = ocpRegistry.get(from);
+      if (prev && prev !== ws) {
+        if (prev._proven && !ws._proven) sigWarn('register', from, 'unproven register replacing a proven socket');
+        send(prev, { type: "evicted", reason: "registered_on_another_device" });
+        prev.close();
       }
 
-      registry.set(number, ws);
+      registry.set(from, ws);
+      ocpRegistry.set(from, ws);
+      // metadata.number stays as the routing key used by call/free-first code: it is the ocp now.
       metadata.set(ws, {
-        number,
+        number:       from,
         name,
-        registeredAt:  Date.now(),
-        ocpAddress:    regOcp,
-        publicKeyJwk:  msg.public_key || null
+        registeredAt: Date.now(),
+        ocpAddress:   from,
+        publicKeyJwk: msg.public_key || null
       });
 
-      // Keep phone-number → OCP mapping fresh for push lookup after disconnect
-      if (regOcp) numberToOcp.set(number, regOcp);
-      if (regOcp) ocpRegistry.set(regOcp, ws);
+      send(ws, { type: "registered", ocp: from, username: uname || ocpToHandle.get(from) || null, name });
+      log("✓", "registered", from.slice(0, 16));
 
-      send(ws, { type: "registered", number, name });
-      log("✓", "registered", number, `(${name})`);
+      // Calls that were waiting for this account to wake up
+      for (const [wid, w] of [...wakeCalls]) {
+        if (w.callee !== from) continue;
+        dropWake(wid);
+        send(ws, w.incoming);
+        send(w.callerWs, { type: 'ringing', callId: wid, to: from, mode: 'direct' });
+      }
 
       // Flush any messages queued while this user was offline
-      if (regOcp) {
-        const queued = offlineChatQueue.get(regOcp);
+      {
+        const queued = offlineChatQueue.get(from);
         if (queued?.length) {
           queued.sort((a, b) => (a.ts || 0) - (b.ts || 0));
-          for (const qmsg of queued) {
-            send(ws, { type: 'chat_msg', ...qmsg });
-          }
-          offlineChatQueue.delete(regOcp);
-          log('💬', `flushed ${queued.length} queued msg(s) to ${regOcp.slice(0, 20)}`);
+          for (const qmsg of queued) send(ws, { type: 'chat_msg', ...qmsg });
+          offlineChatQueue.delete(from);
+          log('💬', `flushed ${queued.length} queued msg(s) to ${from.slice(0, 20)}`);
         }
       }
       break;
     }
+
 
     // ── REGISTER_RELAY ────────────────────────────────────────
     // Android relay app registers itself as available to bridge calls
@@ -1548,10 +1580,6 @@ async function handle(ws, msg) {
         savePushSubs();
       }
 
-      // Keep the number→ocp lookup fresh (survives reconnects)
-      const meta = metadata.get(ws);
-      if (meta?.number) numberToOcp.set(normalizeNumber(meta.number), ocp);
-
       log('✓', 'push sub added for', ocp.slice(0, 24) + '…',
           '| devices now:', pushSubscriptions.get(ocp).length);
       send(ws, { type: 'push_subscribed' });
@@ -1585,257 +1613,55 @@ async function handle(ws, msg) {
     }
 
     // ── CALL ──────────────────────────────────────────────────
-    // Caller initiates a call to a number
+    // {type:"call", to:"ocp:<hex>" | "@username"}. Calls between accounts only;
+    // PSTN goes over SIP from the client, never through this socket.
     case "call": {
       const callerMeta = metadata.get(ws);
-      if (!callerMeta?.number) {
+      if (!callerMeta?.ocpAddress) {
         return send(ws, { type: "error", reason: "not_registered" });
       }
-
-      // ── OCP-to-OCP direct call ─────────────────────────────
-      if (typeof msg.to === 'string' && msg.to.startsWith('ocp:')) {
-        const calleeWs = ocpRegistry.get(msg.to);
-        if (!calleeWs || calleeWs.readyState !== 1) {
-          return send(ws, { type: 'unavailable', number: msg.to });
-        }
-        const ocpCallId = makeCallId();
-        const callerOcp = callerMeta.ocpAddress || callerMeta.number;
-        send(calleeWs, {
-          type:     'incoming_call',
-          callId:   ocpCallId,
-          from:     callerOcp,
-          fromName: callerMeta.name,
-          fromOcp:  callerMeta.ocpAddress || null,
-          video:    msg.video || undefined
-        });
-        send(ws, { type: 'ringing', callId: ocpCallId, to: msg.to, mode: 'direct' });
-        callLog.set(ocpCallId, { from: callerOcp, to: msg.to, startedAt: Date.now(), mode: 'direct' });
-        log('☎', `OCP call ${callerOcp.slice(0, 16)} → ${msg.to.slice(0, 16)} (${ocpCallId})`);
-        break;
+      const callerOcp = callerMeta.ocpAddress;
+      const calleeOcp = await resolveTarget(msg.to);
+      if (!calleeOcp) {
+        return send(ws, { type: 'unavailable', to: String(msg.to || '').slice(0, 64), reason: 'unknown_user' });
       }
-
-      const to = normalizeNumber(msg.to);
-      if (!to) {
-        return send(ws, { type: "error", reason: "invalid_number" });
+      if (calleeOcp === callerOcp) {
+        return send(ws, { type: 'error', reason: 'self_call' });
       }
 
       const callId = makeCallId();
+      const incoming = {
+        type:     'incoming_call',
+        callId,
+        from:     callerOcp,
+        fromName: callerMeta.name,
+        fromOcp:  callerOcp,
+        video:    msg.video || undefined
+      };
+      callLog.set(callId, { from: callerOcp, to: calleeOcp, startedAt: Date.now(), mode: 'direct' });
 
-      // ── PATH A: number is on OpenCall → direct WebSocket call
-      if (registry.has(to)) {
-        const calleeWs = registry.get(to);
-        const calleeMeta = metadata.get(calleeWs);
-
-        // notify callee
-        send(calleeWs, {
-          type:     "incoming_call",
-          callId,
-          from:     callerMeta.number,
-          fromName: callerMeta.name,
-          fromOcp:  callerMeta.ocpAddress || null,
-          video:    msg.video || undefined
-        });
-
-        // Wake callee if the tab is backgrounded / closed.
-        // Prefer the callee's OCP address (already in metadata); fall back to
-        // number so numberToOcp can resolve it if OCP address is absent.
-        sendPushNotification(calleeMeta?.ocpAddress || to, {
-          type:     'incoming_call',
-          callId,
-          from:     callerMeta.number,
-          fromName: callerMeta.name,
-          handle:   calleeMeta?.name || to
-        });
-
-        // confirm ringing to caller
-        send(ws, { type: "ringing", callId, to, mode: "direct" });
-        callLog.set(callId, { from: callerMeta.number, to, startedAt: Date.now(), mode: "direct" });
-        log("☎", `direct call ${callerMeta.number} → ${to} (${callId})`);
-
-      // ── PATH B: number not on OpenCall → tiered fallback
+      const calleeWs = ocpRegistry.get(calleeOcp);
+      if (calleeWs && calleeWs.readyState === 1) {
+        send(calleeWs, incoming);
+        send(ws, { type: 'ringing', callId, to: calleeOcp, mode: 'direct' });
       } else {
-        const detectedCountry = detectCountryFromNumber(to);
-        const callerCountry   = msg.country || detectedCountry;
-        log('🌍', 'Call to', to, '| Country:', callerCountry || 'unknown',
-            msg.country ? '(client hint)' : '(auto-detected)');
-
-        // Priority 1: OCP relay via relayRegistry
-        const relayResult = findRelay(to, null);
-        if (relayResult) {
-          const { ws: relayWs, relay } = relayResult;
-          const country = detectCountry(to);
-          const callerIdToShow = gatewayNumbers[country] || '+10000000001';
-          const joinURL = 'https://opencall-server.vercel.app/answer?call=' + callId;
-
-          console.log('[RELAY] Routing call via relay. callId:', callId, 'to:', to);
-
-          // Store pending call before signaling either side
-          console.log('[RELAY] Storing pendingCall. callId:', callId);
-          console.log('[RELAY] caller ready:', ws?.readyState === 1);
-          console.log('[RELAY] relay ready:', relayWs?.readyState === 1);
-          pendingCalls.set(callId, {
-            callerWs: ws,
-            callerWsId: ws._ocpId,
-            relayWs: relayWs,
-            relayWsId: relayWs._ocpId,
-            relayOcpAddress: relay.ocp_address || '',
-            to: to,
-            callId: callId,
-            via: 'relay',
-            state: 'dialing',
-            ts: Date.now()
-          });
-          console.log('[RELAY] pendingCalls size after store:', pendingCalls.size);
-          console.log('[RELAY] pendingCall stored:', {
-            callId,
-            callerWsOpen: ws?.readyState === 1,
-            relayWsOpen: relayWs?.readyState === 1,
-            callerWsId: ws?._socket?.remotePort,
-            relayWsId: relayWs?._socket?.remotePort
-          });
-
-          // Tell A to prepare WebRTC (as caller)
-          send(ws, {
-            type: 'relay_found',
-            callId: callId,
-            country: country,
-            relay_mode: relay.relay_mode || 'both'
-          });
-
-          // Tell B to prepare WebRTC AND dial C
-          send(relayWs, {
-            type: 'relay_call',
-            callId: callId,
-            dialNumber: to,
-            callerIdToShow: callerIdToShow,
-            joinURL: joinURL
-          });
-
-          break;
-        }
-
-        // Priority 2: OCP SIM bank
-        const simBank = simBankRegistry.get(callerCountry);
-        if (simBank && simBank.readyState === 1) {
-          send(simBank, {
-            type:           'simbank_call',
-            callId,
-            dialNumber:     to,
-            callerIdToShow: gatewayNumbers[callerCountry] || null
-          });
-          send(ws, { type: 'ringing', callId, to, mode: 'simbank' });
-          callLog.set(callId, { from: callerMeta.number, to, startedAt: Date.now(), mode: 'simbank', relayWs: simBank });
-          log("☎", `simbank call ${callerMeta.number} → ${to} via simbank (${callId})`);
-          break;
-        }
-
-        // Priority 3: Answer link fallback
-        console.log('[RELAY] No relay found — generating answer link');
-        const callerName   = callerMeta?.name   || callerMeta?.number || 'Caller';
-        const callerNumber = callerMeta?.number || '';
-        const link = generateAnswerLink(callId, callerName, callerNumber);
-        pendingCalls.set(callId, {
-          from:      callerMeta.number,
-          fromName:  callerMeta.name,
-          to,
-          link,
-          callerWs:  ws,
-          createdAt: Date.now()
+        // Callee offline: wake their devices and hold the call for a short while.
+        const w = { callee: calleeOcp, incoming, callerWs: ws };
+        w.timer = setTimeout(() => {
+          if (!dropWake(callId)) return;
+          callLog.delete(callId);
+          send(ws, { type: 'unavailable', to: calleeOcp, callId, reason: 'no_answer' });
+        }, WAKE_WAIT_MS);
+        wakeCalls.set(callId, w);
+        await sendPushNotification(calleeOcp, {
+          type: 'incoming_call', callId, fromName: callerMeta.name, ts: Date.now()
         });
-        setTimeout(() => pendingCalls.delete(callId), 15 * 60 * 1000);
-
-        const keepaliveInterval = setInterval(() => {
-          const pending = pendingCalls.get(callId);
-          if (!pending) {
-            clearInterval(keepaliveInterval);
-            return;
-          }
-          const callerWs = pending.callerWs;
-          if (!callerWs || callerWs.readyState !== 1) {
-            clearInterval(keepaliveInterval);
-            pendingCalls.delete(callId);
-            return;
-          }
-          send(callerWs, {
-            type: 'call_keepalive',
-            callId,
-            message: 'Waiting for recipient to open link',
-            elapsed: Math.floor((Date.now() - pending.createdAt) / 1000)
-          });
-        }, 30 * 1000);
-
-        pendingCalls.get(callId).keepaliveInterval = keepaliveInterval;
-
-        // ── Web Push: wake the callee's closed browser ────────────────
-        // sendPushNotification resolves the phone number → OCP address via
-        // numberToOcp (populated when the user last registered), then fans out
-        // to every subscription stored for that OCP.  It is a no-op when the
-        // callee has never registered on this server or has no stored subs.
-        // Expired subscriptions (HTTP 410/404) are pruned automatically.
-        await sendPushNotification(to, {
-          type:     'incoming_call',
-          callId,
-          from:     callerMeta.number,
-          fromName: callerMeta.name,
-          handle:   callerMeta.name || callerMeta.number
-        });
-
-        const notified = await smartNotify(to, callerMeta.name, link, callerCountry);
-
-        const encodedMsg   = encodeURIComponent(
-          `${callerMeta.name} is calling you free on OpenCall.\n` +
-          `Tap to answer — no app needed:\n${link}`
-        );
-        const encodedLink  = encodeURIComponent(link);
-        const encodedTitle = encodeURIComponent(
-          `${callerMeta.name} is calling you free`
-        );
-
-        if (sentAnswerLinks.has(callId)) break;
-        sentAnswerLinks.add(callId);
-        setTimeout(() => sentAnswerLinks.delete(callId), 60000);
-
-        send(ws, {
-          type: 'answer_link_ready',
-          callId,
-          link,
-          to,
-          country: callerCountry,
-          shareOptions: [
-            {
-              name:     'WhatsApp',
-              color:    '#25D366',
-              icon:     '💬',
-              url:      `whatsapp://send?phone=${to.replace('+','')}&text=${encodedMsg}`,
-              fallback: `https://wa.me/${to.replace('+','')}?text=${encodedMsg}`
-            },
-            {
-              name:     'Telegram',
-              color:    '#2AABEE',
-              icon:     '✈️',
-              url:      `tg://msg?to=${to}&text=${encodedMsg}`,
-              fallback: `https://t.me/share/url?url=${encodedLink}&text=${encodedTitle}`
-            },
-            {
-              name:     'SMS',
-              color:    '#888888',
-              icon:     '📱',
-              url:      `sms:${to}?body=${encodedMsg}`,
-              fallback: `sms:${to}?body=${encodedMsg}`
-            },
-            {
-              name:     'Email',
-              color:    '#EA4335',
-              icon:     '📧',
-              url:      `mailto:?subject=${encodedTitle}&body=${encodedMsg}`,
-              fallback: `mailto:?subject=${encodedTitle}&body=${encodedMsg}`
-            }
-          ]
-        });
-        log("☎", `answer link call ${callerMeta.number} → ${to} (${callId})`);
+        send(ws, { type: 'ringing', callId, to: calleeOcp, mode: 'wake' });
       }
+      log('☎', `call ${callerOcp.slice(0, 16)} → ${calleeOcp.slice(0, 16)} (${callId})`);
       break;
     }
+
 
     // ── ANSWER ────────────────────────────────────────────────
     case "answer": {
@@ -1903,6 +1729,7 @@ async function handle(ws, msg) {
     // ── HANGUP ────────────────────────────────────────────────
     case "hangup": {
       const callId  = msg.callId;
+      if (callId) dropWake(callId);
       const call    = callId ? callLog.get(callId) : null;
       const senderMeta = metadata.get(ws);
       const senderKey  = senderMeta?.ocpAddress || senderMeta?.number;
