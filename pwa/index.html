@@ -7707,6 +7707,7 @@ function initSipUA() {
     sockets:  [ new JsSIP.WebSocketInterface('wss://sbc.opencall.space:4443') ],
     uri:      'sip:' + sipCreds.user + '@' + sipCreds.realm,
     authorization_user: sipCreds.user,
+    display_name: '',                          // caller ID is the OCP number (DID) the SBC maps to this SIP user — never a personal number or name
     password: sipCreds.password,
     realm:    sipCreds.realm,
     register: true,
@@ -9874,6 +9875,7 @@ function initFlow() {
 
   // The profile (created or restored at the onboarding gate) is the only account:
   // connect straight away. No number, no registration form.
+  try { localStorage.removeItem('user_number'); } catch (e) {}   // legacy: a personal number is no longer stored
   const server = localStorage.getItem('server_url') || 'wss://signal.opencall.space';
   const uname  = _myUsername();
   const name   = uname || localStorage.getItem('user_name') || '';
