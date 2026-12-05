@@ -416,7 +416,13 @@ async function routeMsg(m) {
   const live = ocpRegistry.get(m.to);
   if (live && live.readyState === 1) { noteInflight(m); send(live, m); return 'live'; }
   const gw = gatewayRoutes.get(m.to);
-  if (gw && gw.readyState === 1) { noteInflight(m); send(gw, m); return 'gateway'; }
+  if (gw && gw.readyState === 1) {
+    noteInflight(m);
+    if (gwPending.size > 5000) gwPending.delete(gwPending.keys().next().value);
+    gwPending.set(m.id, { m, ws: gw });                  // back in the mailbox if this gateway dies before it acks
+    send(gw, m);                                         // the msg, unchanged
+    return 'gateway';
+  }
   const r = await nodeInternal('POST', '/internal/mailbox/put', { to: m.to, id: m.id, from: m.from, kind: m.kind, ts: m.ts, msg: m });
   if (!r) return null;
   noteInflight(m);
@@ -436,6 +442,134 @@ async function drainMailbox(ws, ocp) {
     send(ws, m);
   }
 }
+
+// ── Gateways (CONTRACT "GATEWAY") ───────────────────────────
+// A gateway is an Android phone holding this WebSocket with its own account identity.
+//   gw_hello {groupId, linkIds, members:[{ocp,nodeId}]}, then gw_reach every 30 s.
+//   mesh_frame {linkId, frame:<base64 raw v3 frame>} is forwarded unmodified across a twin link.
+const GW_ID_RE   = /^[A-Za-z0-9_-]{1,64}$/;
+const NODEID_RE  = /^[0-9a-f]{16}$/;
+const GW_FRAME_MAX = 64 * 1024;                 // decoded bytes per mesh_frame
+const GW_FRAMES_PER_10S = 300;                  // per gateway socket
+const groupGateways = new Map();                // groupId -> Set<ws> (live gateways of that mesh group)
+const twinCache  = new Map();                   // groupId -> { links: Map(linkId -> [groupA, groupB]), exp }
+const keyRecCache = new Map();                  // ocp -> { rec, exp }
+const gwPending  = new Map();                   // msg id -> { m, ws }: forwarded to a gateway, not acked yet
+const sha256hex = b => crypto.createHash('sha256').update(b).digest('hex');
+
+async function dirKeyRec(ocp) {
+  const hit = keyRecCache.get(ocp);
+  if (hit && hit.exp > Date.now()) return hit.rec;
+  let rec = null;
+  try {
+    const res = await fetch(DIR_BASE + '/dir/k/' + encodeURIComponent(ocp), { signal: AbortSignal.timeout(3000) });
+    if (res.ok) rec = await res.json();
+  } catch (e) {
+    if (!_dirWarned) { _dirWarned = true; console.warn('[DIR] directory lookup unavailable:', e.message); }
+  }
+  if (keyRecCache.size > 5000) keyRecCache.delete(keyRecCache.keys().next().value);
+  keyRecCache.set(ocp, { rec, exp: Date.now() + (rec ? 5 * 60 * 1000 : 30 * 1000) });
+  return rec;
+}
+
+// A member is only accepted when nodeId = SHA-256(meshPub)[0..8] matches a device certified for that account.
+// Directory unreachable: accepted in log-only mode, refused under STRICT_SIG=1.
+async function memberOk(ocp, nodeId) {
+  const rec = await dirKeyRec(ocp);
+  if (!rec) return !STRICT_SIG;
+  const devices = Array.isArray(rec.devices) ? rec.devices : [];
+  return devices.some(d => typeof d.meshPub === 'string' && /^[0-9a-f]{64}$/i.test(d.meshPub) &&
+    sha256hex(Buffer.from(d.meshPub, 'hex')).slice(0, 16) === nodeId);
+}
+
+async function twinLinksFor(groupId) {
+  const hit = twinCache.get(groupId);
+  if (hit && hit.exp > Date.now()) return hit.links;
+  const r = await nodeInternal('GET', '/twin/links?group=' + encodeURIComponent(groupId));
+  const arr = Array.isArray(r) ? r : (r && Array.isArray(r.links) ? r.links : []);
+  const links = new Map();
+  for (const l of arr) {
+    const id = l && (l.linkId || l.id);
+    const ends = l && (Array.isArray(l.groups) ? l.groups : [l.groupA || l.a, l.groupB || l.b]);
+    if (typeof id === 'string' && GW_ID_RE.test(id) && ends && ends.length === 2 && ends.every(x => typeof x === 'string')) links.set(id, ends);
+  }
+  if (twinCache.size > 2000) twinCache.delete(twinCache.keys().next().value);
+  twinCache.set(groupId, { links, exp: Date.now() + (r ? 5 * 60 * 1000 : 30 * 1000) });
+  return links;
+}
+
+function activeGateway(groupId, except) {
+  let best = null;
+  for (const g of groupGateways.get(groupId) || []) {
+    if (g === except || g.readyState !== 1) continue;
+    if (!best || (g._gw.lastSeen || 0) > (best._gw.lastSeen || 0)) best = g;
+  }
+  return best;
+}
+
+function dropGatewayRoutes(ws) {
+  if (!ws._gw) return;
+  for (const o of ws._gw.members) if (gatewayRoutes.get(o) === ws) gatewayRoutes.delete(o);
+  ws._gw.members = new Set();
+}
+
+// Gateway socket closed: its routes vanish at once and anything still unacked goes to the mailbox.
+function dropGateway(ws) {
+  if (!ws._gw) return;
+  const gid = ws._gw.groupId;
+  dropGatewayRoutes(ws);
+  const set = groupGateways.get(gid);
+  if (set) { set.delete(ws); if (!set.size) groupGateways.delete(gid); }
+  nodeInternal('POST', '/internal/reach', { gateway: metadata.get(ws)?.ocpAddress || ws._ocp, groupId: gid, linkIds: [], members: [], gone: true, ts: Math.floor(Date.now() / 1000) });
+  for (const [id, p] of [...gwPending]) {
+    if (p.ws !== ws) continue;
+    gwPending.delete(id);
+    nodeInternal('POST', '/internal/mailbox/put', { to: p.m.to, id: p.m.id, from: p.m.from, kind: p.m.kind, ts: p.m.ts, msg: p.m });
+    internalPush(p.m.to, 'msg', p.m.id);
+  }
+  ws._gw = null;
+  ws._gateway = false;
+  log('🛰', 'gateway disconnected', gid);
+}
+
+async function gwReport(ws, msg, hello) {
+  const me = metadata.get(ws)?.ocpAddress;
+  const fail = reason => send(ws, { type: 'gw_error', reason });
+  if (!ws._proven || !me) { sigWarnOnce(ws, msg.type, ws._ocp, 'gateway report from an unverified socket'); return fail('not_proven'); }
+  const groupId = msg.groupId;
+  if (typeof groupId !== 'string' || !GW_ID_RE.test(groupId)) return fail('bad_group');
+  if (!hello && (!ws._gw || ws._gw.groupId !== groupId)) return fail('hello_first');
+  const linkIds = hello ? (Array.isArray(msg.linkIds) ? msg.linkIds : []) : [...ws._gw.linkIds];
+  if (linkIds.length > 32 || !linkIds.every(x => typeof x === 'string' && GW_ID_RE.test(x))) return fail('bad_links');
+  const raw = Array.isArray(msg.members) ? msg.members : null;
+  if (!raw || raw.length > 500) return fail('bad_members');
+  const members = [];
+  for (const m of raw) {
+    if (!m || typeof m.ocp !== 'string' || !/^ocp:[0-9a-f]{64}$/.test(m.ocp) || typeof m.nodeId !== 'string' || !NODEID_RE.test(m.nodeId)) return fail('bad_members');
+    members.push({ ocp: m.ocp, nodeId: m.nodeId });
+  }
+  const ok = [];
+  for (const m of members) {
+    if (await memberOk(m.ocp, m.nodeId)) ok.push(m);
+    else sigWarnOnce(ws, msg.type, m.ocp, 'member nodeId is not a certified device of that account');
+  }
+  if (!ws._gw) ws._gw = { groupId, linkIds: new Set(), members: new Set(), lastSeen: 0 };
+  ws._gw.groupId = groupId;
+  ws._gw.linkIds = new Set(linkIds);
+  ws._gw.lastSeen = Date.now();
+  ws._gateway = true;
+  // replace this gateway's routes with exactly the verified members of this report
+  const next = new Set(ok.map(m => m.ocp));
+  for (const o of ws._gw.members) if (!next.has(o) && gatewayRoutes.get(o) === ws) gatewayRoutes.delete(o);
+  for (const o of next) gatewayRoutes.set(o, ws);
+  ws._gw.members = next;
+  if (!groupGateways.has(groupId)) groupGateways.set(groupId, new Set());
+  groupGateways.get(groupId).add(ws);
+  nodeInternal('POST', '/internal/reach', { gateway: me, groupId, linkIds, members: ok, ts: Math.floor(Date.now() / 1000) });
+  if (hello) send(ws, { type: 'gw_ok', groupId, members: ok.length });
+}
+
+
 
 
 
@@ -633,6 +767,8 @@ wss.on("connection", (ws, req) => {
 
   ws.on('close', (code, reason) => {
     const meta = metadata.get(ws);
+
+    dropGateway(ws);
 
     // Normal user disconnect
     // Reconnect race: when the same user re-registered on a new socket, this (old)
@@ -1223,13 +1359,38 @@ async function handle(ws, msg) {
       const me = metadata.get(ws)?.ocpAddress;
       if (!me || typeof msg.id !== 'string' || !/^[0-9a-f]{32}$/.test(msg.id)) break;
       const entry = msgInflight.get(msg.id);
-      if (entry && entry.to !== me) break;               // not addressed to this account
-      nodeInternal('POST', '/internal/mailbox/ack', { to: me, ids: [msg.id] });
+      const viaGateway = !!entry && ws._gateway && gatewayRoutes.get(entry.to) === ws;
+      if (entry && entry.to !== me && !viaGateway) break;  // not addressed to this account
+      gwPending.delete(msg.id);
+      nodeInternal('POST', '/internal/mailbox/ack', { to: entry && viaGateway ? entry.to : me, ids: [msg.id] });
       if (entry) {
         msgInflight.delete(msg.id);
         const senderWs = ocpRegistry.get(entry.from);
         if (senderWs && senderWs.readyState === 1) send(senderWs, { type: 'receipt', id: msg.id, state: 'delivered' });
       }
+      break;
+    }
+
+
+    // ── GATEWAY ───────────────────────────────────────────────
+    case 'gw_hello':  { await gwReport(ws, msg, true);  break; }
+    case 'gw_reach':  { await gwReport(ws, msg, false); break; }
+
+    // mesh_frame {linkId, frame}: forwarded unmodified to the active gateway on the other side of a twin link.
+    case 'mesh_frame': {
+      if (!ws._gw) { sigWarnOnce(ws, 'mesh_frame', ws._ocp, 'mesh_frame from a socket that is not a gateway'); break; }
+      const now = Date.now();
+      if (!ws._gwRl || now - ws._gwRl.t > 10000) ws._gwRl = { t: now, n: 0 };
+      if (++ws._gwRl.n > GW_FRAMES_PER_10S) break;                      // dropped, per-gateway limit
+      if (typeof msg.linkId !== 'string' || !GW_ID_RE.test(msg.linkId)) break;
+      if (typeof msg.frame !== 'string' || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(msg.frame)) break;
+      if (Math.floor(msg.frame.length * 3 / 4) > GW_FRAME_MAX) break;
+      const links = await twinLinksFor(ws._gw.groupId);
+      const ends = links.get(msg.linkId);
+      if (!ends || !ends.includes(ws._gw.groupId)) break;               // sender's group must belong to this link
+      const otherGroup = ends[0] === ws._gw.groupId ? ends[1] : ends[0];
+      const target = activeGateway(otherGroup, ws);
+      if (target) send(target, { type: 'mesh_frame', linkId: msg.linkId, frame: msg.frame });
       break;
     }
 
