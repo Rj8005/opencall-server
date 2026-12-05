@@ -569,6 +569,112 @@ async function gwReport(ws, msg, hello) {
   if (hello) send(ws, { type: 'gw_ok', groupId, members: ok.length });
 }
 
+// ── Push-to-talk (CONTRACT "PTT") ─────────────────────────────
+// Control: {type:"ptt", channel, op:"req"|"grant"|"deny"|"release"}.
+// Audio:   binary WS frame [0x50][8-byte channel id][2-byte seq][Opus 20 ms].
+// One speaker per channel, 30 s max per turn, floor released on disconnect.
+// channel = 16 hex (8 bytes) = sha256("ptt|dm|<ocpLow>|<ocpHigh>") or sha256("ptt|grp|<groupId>")[0..8].
+// For a bridged mesh group the server holds the floor and the frames also go to that group's gateways.
+const PTT_MAX_MS = 30 * 1000;
+const PTT_FRAME_MAX = 1000;                     // bytes incl. 11-byte header
+const PTT_FRAMES_PER_SEC = 120;                 // per speaker socket (20 ms frames = 50/s)
+const pttChannels = new Map();                  // chanHex -> { id, kind, a, b, group, speaker, speakerWs, timer, heard }
+function pttId(kind, ...parts) {
+  return sha256hex(Buffer.from(['ptt', kind, ...parts].join('|'))).slice(0, 16);
+}
+
+// live sockets that should hear the current speaker (never the speaker's own socket)
+function pttRecipients(ch, exceptWs) {
+  const out = new Set();
+  const add = w => { if (w && w !== exceptWs && w.readyState === 1) out.add(w); };
+  if (ch.kind === 'dm') {
+    const other = ch.speaker === ch.a ? ch.b : ch.a;
+    add(ocpRegistry.get(other));
+    add(gatewayRoutes.get(other));
+  } else {
+    for (const g of groupGateways.get(ch.group) || []) {
+      add(g);
+      for (const o of g._gw.members) if (o !== ch.speaker) add(ocpRegistry.get(o));
+    }
+  }
+  return out;
+}
+
+function pttIsGroupMember(ocp, ws, group) {
+  if (ws._gw && ws._gw.groupId === group) return true;
+  for (const g of groupGateways.get(group) || []) if (g._gw.members.has(ocp)) return true;
+  return false;
+}
+
+function pttRelease(ch, reason) {
+  if (!ch || !ch.speaker) return;
+  clearTimeout(ch.timer);
+  const spk = ch.speaker, spkWs = ch.speakerWs, heard = ch.heard;
+  const rcpts = pttRecipients(ch, spkWs);
+  ch.speaker = null; ch.speakerWs = null; ch.heard = false;
+  pttChannels.delete(ch.id);
+  if (spkWs) send(spkWs, { type: 'ptt', channel: ch.id, op: 'release', reason, heard });
+  for (const r of rcpts) send(r, { type: 'ptt', channel: ch.id, op: 'release', speaker: spk });
+}
+
+function pttReleaseAllFor(ws) {
+  for (const ch of [...pttChannels.values()]) if (ch.speakerWs === ws) pttRelease(ch, 'disconnect');
+}
+
+function pttControl(ws, msg) {
+  const me = metadata.get(ws)?.ocpAddress;
+  const deny = (channel, reason) => send(ws, { type: 'ptt', channel: typeof channel === 'string' ? channel.slice(0, 16) : null, op: 'deny', reason });
+  if (!me) return deny(msg.channel, 'not_registered');
+  if (typeof msg.channel !== 'string' || !/^[0-9a-f]{16}$/.test(msg.channel)) return deny(msg.channel, 'bad_channel');
+
+  if (msg.op === 'release') {
+    const ch = pttChannels.get(msg.channel);
+    if (ch && ch.speakerWs === ws) pttRelease(ch, 'release');
+    return;
+  }
+  if (msg.op !== 'req') return;                      // grant/deny only ever flow server -> client
+
+  let ch = pttChannels.get(msg.channel);
+  if (!ch) {
+    if (typeof msg.to === 'string' && /^ocp:[0-9a-f]{64}$/.test(msg.to)) {
+      const [a, b] = [me, msg.to].sort();
+      if (msg.to === me || msg.channel !== pttId('dm', a, b)) return deny(msg.channel, 'bad_channel');
+      ch = { id: msg.channel, kind: 'dm', a, b, group: null };
+    } else if (typeof msg.group === 'string' && GW_ID_RE.test(msg.group)) {
+      if (msg.channel !== pttId('grp', msg.group)) return deny(msg.channel, 'bad_channel');
+      if (!pttIsGroupMember(me, ws, msg.group)) return deny(msg.channel, 'not_member');
+      ch = { id: msg.channel, kind: 'grp', a: null, b: null, group: msg.group };
+    } else {
+      return deny(msg.channel, 'bad_channel');
+    }
+    ch.speaker = null; ch.speakerWs = null; ch.timer = null; ch.heard = false;
+  }
+  if (ch.speaker && ch.speakerWs !== ws && ch.speakerWs.readyState === 1) return deny(msg.channel, 'busy');
+
+  pttReleaseAllFor(ws);                              // one floor per socket
+  ch.speaker = me; ch.speakerWs = ws; ch.heard = false;
+  pttChannels.set(ch.id, ch);
+  clearTimeout(ch.timer);
+  ch.timer = setTimeout(() => pttRelease(ch, 'timeout'), PTT_MAX_MS);
+  const rcpts = pttRecipients(ch, ws);
+  send(ws, { type: 'ptt', channel: ch.id, op: 'grant', max: PTT_MAX_MS / 1000, listeners: rcpts.size });
+  for (const r of rcpts) send(r, { type: 'ptt', channel: ch.id, op: 'floor', speaker: me });
+}
+
+function pttAudio(ws, buf) {
+  if (buf.length < 12 || buf.length > PTT_FRAME_MAX || buf[0] !== 0x50) return;
+  const ch = pttChannels.get(buf.subarray(1, 9).toString('hex'));
+  if (!ch || ch.speakerWs !== ws) return;           // only the floor holder may send audio
+  const now = Date.now();
+  if (!ws._pttRl || now - ws._pttRl.t > 1000) ws._pttRl = { t: now, n: 0 };
+  if (++ws._pttRl.n > PTT_FRAMES_PER_SEC) return;
+  const rcpts = pttRecipients(ch, ws);
+  if (rcpts.size) ch.heard = true;
+  for (const r of rcpts) { try { r.send(buf, { binary: true }); } catch (e) {} }
+}
+
+
+
 
 
 
@@ -745,7 +851,9 @@ wss.on("connection", (ws, req) => {
     challenge: ws._challenge
   });
 
-  ws.on('message', async (data) => {
+  ws.on('message', async (data, isBinary) => {
+    // Binary frames are PTT audio: own per-speaker limiter, never parsed as JSON.
+    if (isBinary) { pttAudio(ws, data); return; }
     // Per-socket limiter: 200 messages / 10 s, then close.
     const now = Date.now();
     if (!ws._rl || now - ws._rl.t > 10000) ws._rl = { t: now, n: 0 };
@@ -768,6 +876,7 @@ wss.on("connection", (ws, req) => {
   ws.on('close', (code, reason) => {
     const meta = metadata.get(ws);
 
+    pttReleaseAllFor(ws);
     dropGateway(ws);
 
     // Normal user disconnect
@@ -1393,6 +1502,10 @@ async function handle(ws, msg) {
       if (target) send(target, { type: 'mesh_frame', linkId: msg.linkId, frame: msg.frame });
       break;
     }
+
+
+    // ── PTT ───────────────────────────────────────────────────
+    case 'ptt': { pttControl(ws, msg); break; }
 
 
     // ── DC_SIGNAL ─────────────────────────────────────────────
