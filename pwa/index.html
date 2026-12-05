@@ -1411,6 +1411,7 @@ if (APP_EMBED) {
     <button id="ocpAttach" class="attach-btn" title="Attach file" type="button">📎</button>
     <textarea id="ocpInput" class="field" placeholder="Message…" aria-label="Message" rows="1"></textarea>
     <span id="ocpRecStatus" class="rec-indicator" aria-live="polite"></span>
+    <button id="ocpPtt" class="mic-btn" title="Hold to talk live" aria-label="Hold to talk live" type="button">📻</button>
     <button id="ocpMic" class="mic-btn" title="Hold to record voice note" type="button">🎙</button>
     <button id="ocpSend" class="send" title="Send">&#8593;</button>
   </div>
@@ -1431,6 +1432,7 @@ if (APP_EMBED) {
 <script src="/ocp-turn.js"></script>
 <script src="/ocp-dir.js"></script>
 <script src="/ocp-msg.js"></script>
+<script src="/ocp-ptt.js"></script>
 
 <script>
 // ── Service worker + push bootstrap ───────────────────────
@@ -4976,6 +4978,7 @@ async function answerMissedCall() {
   }
 
   ws.onopen = async () => {
+    ws.binaryType = 'arraybuffer';          // PTT audio arrives as binary frames
     setConn('on');
     setConnectionStatus('online');
     if (statusEl) statusEl.textContent = 'Registering…';
@@ -4983,6 +4986,7 @@ async function answerMissedCall() {
   };
 
   ws.onmessage = e => {
+    if (typeof e.data !== 'string') { try { OcpPtt.onAudio(e.data); } catch (err) {} return; }
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
     if (m && m.type === 'connected') _sendRegister(m.challenge, null, 'Guest');
@@ -5706,6 +5710,7 @@ async function initSignalServer(server, name) {
   }
 
   ws.onopen = async () => {
+    ws.binaryType = 'arraybuffer';          // PTT audio arrives as binary frames
     LOG.srv('Connected to signal server ✅');
     LOG.srv('Sending registration...', { name, ocpAddress: myIdentity?.ocp_address });
     setConn('on');
@@ -5713,6 +5718,7 @@ async function initSignalServer(server, name) {
     // Registration is sent from the server's 'connected' message (it carries the challenge).
   };
   ws.onmessage = e => {
+    if (typeof e.data !== 'string') { try { OcpPtt.onAudio(e.data); } catch (err) {} return; }
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
     if (m && m.type === 'connected') _sendRegister(m.challenge, null, name);
@@ -6154,6 +6160,10 @@ async function onMessage(msg) {
       }
       break;
     }
+
+    case 'ptt':
+      OcpPtt.onControl(msg);
+      break;
 
     // ── Messages (sealed box) ─────────────────────────────────
     case 'msg':
@@ -10058,9 +10068,9 @@ function stopVoiceRecord() {
   if (rec) { rec.classList.remove('active'); rec.textContent = ''; }
 }
 
-async function _onVoiceBlob(blob, duration) {
-  if (!activeOcpThread) return;
-  const toOcp = activeOcpThread.peerOcp;
+async function _onVoiceBlob(blob, duration, peerOverride) {
+  const toOcp = peerOverride || (activeOcpThread && activeOcpThread.peerOcp);
+  if (!toOcp) return;
   const msgId = _newMsgId();
   const ts    = Date.now();
   const mime  = blob.type || 'audio/webm';
@@ -10074,8 +10084,8 @@ async function _onVoiceBlob(blob, duration) {
   }
   const audioData = btoa(bin);
 
-  addVoiceBubble('out', audioData, mime, duration, msgId, 'sending');
-  const t = findOrCreateOcpThread(toOcp, activeOcpThread.peerName);
+  if (ocpChatVisible() && activeOcpThread?.peerOcp === toOcp) addVoiceBubble('out', audioData, mime, duration, msgId, 'sending');
+  const t = findOrCreateOcpThread(toOcp, activeOcpThread?.peerOcp === toOcp ? activeOcpThread.peerName : undefined);
   t.messages.push({ dir: 'out', kind: 'voice', audioData, mime, duration, msgId, ts, status: 'sending' });
   saveOcpThreads();
 
@@ -10519,6 +10529,47 @@ async function sendChat() {
   _afterSend(msgId, await _sendEnvelope(toOcp, 'text', { v: 1, t: text }, msgId));
 }
 
+
+// ── Push-to-talk (live) ───────────────────────────────────
+// No group screens exist in the PWA yet, so hold-to-talk lives on the 1:1 chat screen.
+(function wireOcpPtt() {
+  const btn = document.getElementById('ocpPtt');
+  const status = document.getElementById('ocpRecStatus');
+  if (!btn) return;
+  const sup = OcpPtt.supported();
+  const say = t => { if (status) { status.textContent = t || ''; status.classList.toggle('active', !!t); } };
+  OcpPtt.init({
+    getWs: () => ws,
+    send: o => wsSend(o),
+    me: () => myIdentity && myIdentity.ocp_address,
+    onState: s => {
+      if (s.state === 'requesting') say('…');
+      else if (s.state === 'granted') say(s.listeners ? '🔴 Live' : '🔴 Recipient offline — saved as voice note');
+      else if (s.state === 'talking') btn.classList.add('recording');
+      else if (s.state === 'floor') say('📻 ' + _displayPeer(null, s.speaker) + ' is talking');
+      else if (s.state === 'idle') { btn.classList.remove('recording'); say(''); }
+      else if (s.state === 'denied') {
+        btn.classList.remove('recording'); say('');
+        toast(s.reason === 'busy' ? 'Someone else is talking' : s.reason === 'mic' ? 'Microphone access denied' : 'Push-to-talk unavailable (' + s.reason + ')');
+      }
+    },
+    // nobody was listening: the recorded turn goes out as a normal voice-note msg (F6.3)
+    onMissed: (peer, blob, secs) => { toast('Recipient was offline — sending your turn as a voice note'); _onVoiceBlob(blob, secs, peer); }
+  });
+  if (!sup.decode) { btn.disabled = true; btn.title = 'Push-to-talk needs a newer browser'; return; }
+  if (!sup.encode) { btn.disabled = true; btn.title = 'Push-to-talk: this browser can only listen (no Opus encoder)'; }
+  const down = e => { e.preventDefault(); if (activeOcpThread) OcpPtt.press(activeOcpThread.peerOcp); };
+  const up   = () => OcpPtt.release();
+  btn.addEventListener('pointerdown', down);
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => btn.addEventListener(ev, up));
+  btn.addEventListener('contextmenu', e => e.preventDefault());
+  if (!sup.encode) {
+    const note = document.createElement('div');
+    note.className = 'sysmsg';
+    note.textContent = 'Push-to-talk: receive only in this browser (no Opus encoder).';
+    document.getElementById('ocpMsgs')?.appendChild(note);
+  }
+})();
 
 (function wireOcpComposer() {
   const input = document.getElementById('ocpInput');
