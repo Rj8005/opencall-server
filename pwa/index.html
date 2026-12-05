@@ -6381,13 +6381,13 @@ function showQRCode(link) {
   }
   box.innerHTML = '';
 
-  const img = document.createElement('img');
-  img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=' + encodeURIComponent(link);
-  img.alt = 'Scan to join';
-  img.style.cssText = 'width:260px;height:260px;border-radius:12px;background:#fff;padding:10px;';
-  box.appendChild(img);
+  // Drawn locally (lib/qr.js): the link is never sent to a third-party QR service.
+  const qrHost = document.createElement('div');
+  box.appendChild(qrHost);
+  _renderQr(qrHost, link);
 
   const caption = document.createElement('div');
+  caption.id = 'ocp-qr-caption';
   caption.textContent = 'Point your camera to join';
   caption.style.cssText = 'color:#c8f55a;font-size:14px;font-weight:600;font-family:"Syne",sans-serif;';
   box.appendChild(caption);
@@ -8710,11 +8710,8 @@ function _showMyCodeQR() {
   showQRCode(code);
   // Update caption inside the QR box to show handle too
   setTimeout(() => {
-    const box = document.getElementById('ocp-qr-box');
-    if (box) {
-      const cap = box.querySelector('div');
-      if (cap) cap.textContent = label;
-    }
+    const cap = document.getElementById('ocp-qr-caption');
+    if (cap) cap.textContent = label;
   }, 50);
 }
 
