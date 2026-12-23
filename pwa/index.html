@@ -1431,6 +1431,7 @@ if (APP_EMBED) {
 <script src="/ocp-secure.js"></script>
 <script src="/ocp-turn.js"></script>
 <script src="/ocp-dir.js"></script>
+<script src="/ocp-route.js"></script>
 <script src="/ocp-msg.js"></script>
 <script src="/ocp-ptt.js"></script>
 
@@ -7329,6 +7330,8 @@ async function doCall() {
     return;
   }
   // A number is always a PSTN call (paid, over SIP). People are reached by @username or ocp: address.
+  const _route = OcpRoute.decide(to, { myOcp: myIdentity && myIdentity.ocp_address });
+  if (_route.route !== 'sip') { showDialHint('Enter a phone number with country code', true); return; }
   if (USE_IDT_DIALOUT) {
     callWith = to;
     currentDialedNumber = to;
@@ -7341,6 +7344,12 @@ async function doCall() {
 }
 
 async function callWithOcp(ocp, name, withVideo = false) {
+  // A call to my own account is never placed.
+  if (OcpRoute.afterResolve(ocp, { myOcp: myIdentity && myIdentity.ocp_address }).route === 'abort') {
+    console.warn('[ROUTE] call aborted: target is not another account', String(ocp).slice(0, 16));
+    toast("That's your own account");
+    return;
+  }
   if (!ws || ws.readyState !== 1) { toast('Not connected'); return; }
   _callEnding = false;
   callWith = ocp;
@@ -7682,12 +7691,7 @@ window.ocpDial = function ocpDial(number) {
 };
 
 // '+91 (98) 765-43210' -> '+919876543210'; null unless it is a plausible E.164 number (+, 8-15 digits).
-function _normalizeE164(s) {
-  const t = String(s == null ? '' : s).trim();
-  if (!t.startsWith('+')) return null;
-  const d = t.replace(/\D/g, '');
-  return d.length >= 8 && d.length <= 15 ? '+' + d : null;
-}
+function _normalizeE164(s) { return OcpRoute.normalizeE164(s); }
 
 // ── hangup ─────────────────────────────────────────────────
 // IDT-DIALOUT: dial a PSTN number via JsSIP → Kamailio SBC → IDT carrier
@@ -8690,15 +8694,8 @@ function _onHandleResolved(ocp, handle) {
   }
   if (pending?.action === 'call' || pending?.action === 'video') {
     const withVideo = !!(pending.withVideo || pending.action === 'video');
-    // Phone numbers can't carry video — always use OCP for video calls.
-    const existing = contacts.find(c => c.ocp === ocp && c.number);
-    if (existing?.number && !withVideo) {
-      const inp = document.getElementById('inp-dial');
-      if (inp) { inp.value = existing.number; syncDialDisplay(); }
-      doCall();
-    } else {
-      callWithOcp(ocp, name, withVideo);
-    }
+    // An @username / ocp: target is a free OpenCall call; a number saved on the contact is never dialled from here.
+    callWithOcp(ocp, name, withVideo);
     return;
   }
   // 'chat' or default
