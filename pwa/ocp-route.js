@@ -48,7 +48,44 @@
     return { route: 'ocp', ocp: String(ocp).toLowerCase() };
   }
 
-  var api = { decide: decide, afterResolve: afterResolve, normalizeE164: normalizeE164 };
+  // ── S12 contact link / QR ────────────────────────────────────
+  // Writer: only "ocp://contact?o=<ocp>&u=<username>" (u omitted when there is no username; no keys).
+  function contactLink(ocp, username) {
+    if (!OCP_RE.test(String(ocp || ''))) return null;
+    var out = 'ocp://contact?o=' + encodeURIComponent(String(ocp).toLowerCase());
+    var u = String(username || '').replace(/^@/, '').toLowerCase();
+    if (/^[a-z0-9_]{3,20}$/.test(u)) out += '&u=' + encodeURIComponent(u);
+    return out;
+  }
+
+  // Parser: S12, plus the older formats — https://<host>/?add=<@name|ocp>, https://<host>/u/<name>,
+  // a bare ocp:<64 hex>, @name or name.  -> { ocp?, username? } or null
+  function parseContact(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    var m = /^ocp:\/\/contact\?(.*)$/i.exec(s);
+    if (m) {
+      var q = new URLSearchParams(m[1]);
+      var o = (q.get('o') || '').trim().toLowerCase(), u = (q.get('u') || '').replace(/^@/, '').trim().toLowerCase();
+      var res = {};
+      if (OCP_RE.test(o)) res.ocp = o;
+      if (/^[a-z0-9_]{3,20}$/.test(u)) res.username = u;
+      return res.ocp || res.username ? res : null;
+    }
+    if (/^https?:\/\//i.test(s)) {
+      try {
+        var url = new URL(s);
+        var add = url.searchParams.get('add');
+        var p = /^\/u\/([a-z0-9_]{3,20})\/?$/i.exec(url.pathname);
+        s = add || (p ? p[1] : '');
+      } catch (e) { return null; }
+    }
+    s = s.trim();
+    if (OCP_RE.test(s)) return { ocp: s.toLowerCase() };
+    var name = s.replace(/^@/, '').toLowerCase();
+    return /^[a-z0-9_]{3,20}$/.test(name) ? { username: name } : null;
+  }
+
+  var api = { contactLink: contactLink, parseContact: parseContact, decide: decide, afterResolve: afterResolve, normalizeE164: normalizeE164 };
   root.OcpRoute = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

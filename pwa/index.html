@@ -6047,7 +6047,7 @@ function showQRCode(link) {
 
   const caption = document.createElement('div');
   caption.id = 'ocp-qr-caption';
-  caption.textContent = 'Point your camera to join';
+  caption.textContent = 'Scan to add this contact';
   caption.style.cssText = 'color:#c8f55a;font-size:14px;font-weight:600;font-family:"Syne",sans-serif;';
   box.appendChild(caption);
 
@@ -7623,7 +7623,7 @@ function _isHandleInput(s) {
 function _resolveAndAct(raw, action, withVideo = false) {
   if (/^ocp:[0-9a-f]{64}$/i.test(raw)) {            // a full address needs no lookup
     _pendingHandleAction = { action, raw, withVideo };
-    _onHandleResolved(raw.toLowerCase(), raw.slice(0, 12));
+    _onHandleResolved(raw.toLowerCase(), _contactNameHint || raw.slice(0, 12));
     return;
   }
   const norm = raw.replace(/^@/, '').toLowerCase();
@@ -7641,6 +7641,10 @@ function _onHandleResolved(ocp, handle) {
   _pendingHandleAction = null;
   if (!ocp) { toast('No one found with that handle/code'); return; }
   const name = (handle || '').replace(/^@/, '');
+  if (pending?.action === 'add' && OcpRoute.afterResolve(ocp, { myOcp: myIdentity && myIdentity.ocp_address }).route === 'abort') {
+    toast("That's your own account");
+    return;
+  }
   // Always persist as a contact so they're reachable directly forever
   saveContact({ ocp, name, number: null });
   if (pending?.action === 'add') {
@@ -7667,21 +7671,14 @@ function _displayPeer(name, ocp) {
   return ocp ? String(ocp).replace(/^ocp:/i, '').slice(0, 10) + '…' : 'Unknown';
 }
 
-// Accepts @name, name, ocp:<64 hex>, https://…/u/<name>, or a link carrying ?add=<name|ocp>.
+// Accepts the S12 link (ocp://contact?o=..&u=..), @name, name, ocp:<64 hex>, https://…/u/<name>,
+// or a link carrying ?add=<name|ocp>. Returns the ocp address when known, else '@name'.
+let _contactNameHint = null;   // username that came with an S12 link, used to name the contact
 function _parseContactInput(raw) {
-  let s = String(raw || '').trim();
-  try {
-    if (/^https?:\/\//i.test(s)) {
-      const u = new URL(s);
-      const add = u.searchParams.get('add');
-      const m = u.pathname.match(/^\/u\/([a-z0-9_]{3,20})\/?$/i);
-      s = add || (m ? m[1] : s);
-    }
-  } catch (e) {}
-  s = s.trim();
-  if (/^ocp:[0-9a-f]{64}$/i.test(s)) return s.toLowerCase();
-  const name = s.replace(/^@/, '').toLowerCase();
-  return /^[a-z0-9_]{3,20}$/.test(name) ? '@' + name : null;
+  const p = OcpRoute.parseContact(raw);
+  _contactNameHint = p && p.username || null;
+  if (!p) return null;
+  return p.ocp || '@' + p.username;
 }
 
 function addByHandle() {
@@ -7711,8 +7708,8 @@ function _showMyCodeQR() {
   const ocp = myIdentity?.ocp_address;
   if (!ocp) { toast('Code not ready yet'); return; }
   const uname = _myUsername() || myHandle;
-  // The QR carries a link that adds this account as a contact: username if there is one, else the ocp: address.
-  const code = location.origin + '/?add=' + encodeURIComponent(uname ? '@' + uname : ocp);
+  // S12: the QR carries ocp://contact?o=<ocp>&u=<username> (no keys; the directory resolves them).
+  const code = OcpRoute.contactLink(ocp, uname);
   const label = uname ? '@' + uname : ocp.slice(0, 16) + '…';
   showQRCode(code);
   // Update caption inside the QR box to show handle too
