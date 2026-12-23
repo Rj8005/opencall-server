@@ -1402,16 +1402,24 @@ async function releaseWakeLock() {
   } catch(e) {}
 }
 
-// Resume AudioContext and relay audio on any user interaction
-document.addEventListener('click', () => {
-  if (window._audioCtx && window._audioCtx.state === 'suspended') {
-    window._audioCtx.resume();
+// One shared AudioContext for ringtone and ringback. A context created while the phone rings (no user
+// gesture) starts suspended and stays silent, so it is created and resumed on the first gesture and kept.
+let _sharedAudioCtx = null;
+function _sharedCtx() {
+  if (!_sharedAudioCtx) {
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return null;
+    try { _sharedAudioCtx = new C(); window._audioCtx = _sharedAudioCtx; } catch (e) { return null; }
   }
+  if (_sharedAudioCtx.state === 'suspended') _sharedAudioCtx.resume().catch(() => {});
+  return _sharedAudioCtx;
+}
+function _unlockAudio() {
+  _sharedCtx();
   const audio = document.getElementById('relay-audio');
-  if (audio && audio.paused && audio.srcObject) {
-    audio.play().catch(() => {});
-  }
-}, { once: false });
+  if (audio && audio.paused && audio.srcObject) audio.play().catch(() => {});
+}
+['pointerdown', 'touchend', 'keydown', 'click'].forEach(ev => document.addEventListener(ev, _unlockAudio, { passive: true }));
 
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'visible') {
@@ -1419,9 +1427,12 @@ document.addEventListener('visibilitychange', async () => {
     // tab was hidden (mobile browsers suspend WebSocket-backed connections
     // in the background) — otherwise inbound calls silently stop routing.
     ensureSipReady();       // idle recovery: stale socket, stopped UA, missed registration
+    _wsEnsure('visibilitychange');
     _refreshLinkInbox();
   }
 });
+// A SIP registration the OS silently killed is noticed within a minute even if no event fires.
+setInterval(() => { if (document.visibilityState === 'visible' && !_needsOnboarding()) { ensureSipReady(); _wsEnsure('timer'); } }, 60000);
 
 // IDT-DIALOUT: release the SIP binding cleanly on tab close/navigate-away
 // instead of leaving it to sit stale in Kamailio's location table until the
@@ -1433,8 +1444,8 @@ window.addEventListener('pagehide', () => {
     try { _sipUA.stop(); } catch (e) {}
   }
 });
-window.addEventListener('pageshow', () => { ensureSipReady(); });
-window.addEventListener('online',   () => { ensureSipReady(); });
+window.addEventListener('pageshow', () => { ensureSipReady(); _wsEnsure('pageshow'); });
+window.addEventListener('online',   () => { ensureSipReady(); _wsEnsure('online'); });
 
 
 // ── OCP Identity — Wallet model (BIP-39 + Ed25519) ────────
@@ -5489,6 +5500,52 @@ function setConn(state) {
 }
 
 // ── initSignalServer — connect WebSocket with given credentials ─
+// Signal socket upkeep: ping every 20 s, treat 55 s without any frame as a dead socket, reconnect with
+// backoff, and re-check on visibilitychange / pageshow / online.
+let _wsServer = null, _wsName = '', _wsLastRx = 0, _wsKeepTimer = null, _wsReconnectTimer = null;
+let _wsBackoff = 1000, _wsEvicted = false, _wsRegistered = false;
+const WS_PING_MS = 20000, WS_STALE_MS = 55000;
+
+function _wsKeepalive() {
+  clearInterval(_wsKeepTimer);
+  _wsKeepTimer = setInterval(() => {
+    if (!ws || ws.readyState !== 1) return;
+    if (Date.now() - _wsLastRx > WS_STALE_MS) { console.warn('[WS] stale socket — reconnecting'); try { ws.close(); } catch (e) {} return; }
+    try { ws.send(JSON.stringify({ type: 'ping' })); } catch (e) {}
+  }, WS_PING_MS);
+}
+
+function _wsScheduleReconnect() {
+  if (_wsEvicted || !_wsServer || _wsReconnectTimer) return;
+  const wait = _wsBackoff;
+  _wsBackoff = Math.min(30000, _wsBackoff * 2);
+  _wsReconnectTimer = setTimeout(() => { _wsReconnectTimer = null; _wsEnsure('backoff'); }, wait);
+}
+
+// Connects when there is no live socket; when the socket looks stale, probes it first.
+function _wsEnsure(reason, force) {
+  if (force) _wsEvicted = false;
+  if (_wsEvicted || !_wsServer || !myIdentity) return;
+  if (ws && ws.readyState === 0) return;                         // connecting
+  if (!ws || ws.readyState !== 1) { clearTimeout(_wsReconnectTimer); _wsReconnectTimer = null; initSignalServer(_wsServer, _wsName); return; }
+  if (Date.now() - _wsLastRx > WS_PING_MS) {                      // looks idle: ask, and drop it if nothing answers
+    const probe = ws, before = _wsLastRx;
+    try { probe.send(JSON.stringify({ type: 'ping' })); } catch (e) {}
+    setTimeout(() => { if (ws === probe && _wsLastRx === before) { try { probe.close(); } catch (e) {} } }, 4000);
+  }
+}
+
+// Resolves true once the socket is open AND registered, reconnecting if needed.
+async function _waitSignalReady(ms) {
+  _wsEnsure('dial', true);
+  const end = Date.now() + (ms || 6000);
+  while (Date.now() < end) {
+    if (ws && ws.readyState === 1 && _wsRegistered) return true;
+    await new Promise(r => setTimeout(r, 150));
+  }
+  return !!(ws && ws.readyState === 1 && _wsRegistered);
+}
+
 async function initSignalServer(server, name) {
   if (!myIdentity) {
     myIdentity = await getOrCreateIdentity();
@@ -5496,17 +5553,24 @@ async function initSignalServer(server, name) {
   if (!myIdentity) { _showOnboardingGate(); return; }
 
   myName   = name;
+  _wsServer = server; _wsName = name;
 
-  if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+  const old = ws;
+  if (old && old.readyState <= 1) { try { old.close(); } catch (e) {} }
 
+  let sock;
   try {
-    ws = new WebSocket(server);
+    sock = new WebSocket(server);
+    ws = sock;
   } catch(e) {
     toast('Invalid server URL');
     return;
   }
+  _wsRegistered = false;
 
   ws.onopen = async () => {
+    if (ws !== sock) return;
+    _wsLastRx = Date.now(); _wsBackoff = 1000; _wsKeepalive();
     ws.binaryType = 'arraybuffer';          // PTT audio arrives as binary frames
     LOG.srv('Connected to signal server ✅');
     LOG.srv('Sending registration...', { name, ocpAddress: myIdentity?.ocp_address });
@@ -5515,21 +5579,28 @@ async function initSignalServer(server, name) {
     // Registration is sent from the server's 'connected' message (it carries the challenge).
   };
   ws.onmessage = e => {
+    if (ws !== sock) return;
+    _wsLastRx = Date.now();
     if (typeof e.data !== 'string') { try { OcpPtt.onAudio(e.data); } catch (err) {} return; }
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
+    if (m && m.type === 'pong') return;
     if (m && m.type === 'connected') _sendRegister(m.challenge, null, name);
+    if (m && m.type === 'registered') _wsRegistered = true;
+    if (m && m.type === 'evicted') { _wsEvicted = true; toast('Signed in on another device'); }
     try { onMessage(m); } catch {}
   };
   ws.onclose = (e) => {
+    if (ws !== sock) return;               // a newer socket replaced this one
     LOG.err('Signal server disconnected ❌', { code: e.code, reason: e.reason });
+    _wsRegistered = false;
     setConn('off');
     setConnectionStatus('offline');
-    toast('Disconnected');
     if (callId) endCall();
+    _wsScheduleReconnect();
   };
   ws.onerror = () => {
-    toast('Cannot reach server — is it running?');
+    if (ws === sock && !_wsReconnectTimer) toast('Cannot reach server — retrying');
   };
 }
 
@@ -5652,6 +5723,12 @@ async function onMessage(msg) {
       break;
 
     case 'incoming_call':
+      if (_isCallConnected() || pendingCall || _incomingSipSession) {
+        console.warn('[CALL] inbound while busy — rejecting');
+        wsSend({ type: 'reject', callId: msg.callId, from: msg.from });
+        break;
+      }
+      if (_outboundRinging()) { _stashOutbound = { callWith, callId }; stopRingback(); }
       _callEnding = false;
       pendingCall = msg;
       callWith    = msg.from;
@@ -6334,15 +6411,19 @@ async function doCall() {
 }
 
 async function callWithOcp(ocp, name, withVideo = false) {
+  if (!ws || ws.readyState !== 1 || !_wsRegistered) {
+    toast('Reconnecting…');
+    if (!(await _waitSignalReady(6000))) { toast('Not connected — try again in a moment'); return; }
+  }
   // A call to my own account is never placed.
   if (OcpRoute.afterResolve(ocp, { myOcp: myIdentity && myIdentity.ocp_address }).route === 'abort') {
     console.warn('[ROUTE] call aborted: target is not another account', String(ocp).slice(0, 16));
     toast("That's your own account");
     return;
   }
-  if (!ws || ws.readyState !== 1) { toast('Not connected'); return; }
   _callEnding = false;
   callWith = ocp;
+  _ocpOutboundRinging = true;
   isVideoCall = withVideo;
   showCallingScreen(_displayPeer(name, ocp));
   setConnectionStatus('routing');
@@ -6354,6 +6435,7 @@ async function callWithOcp(ocp, name, withVideo = false) {
 
 // ── answer / decline ───────────────────────────────────────
 async function doAnswer() {
+  _cancelRingingOutbound();
   // IDT-DIALOUT: inbound PSTN call — see initSipUA()'s 'newRTCSession' handler.
   if (_incomingCallType === 'sip') {
     stopRingtone();
@@ -6475,6 +6557,7 @@ async function doDecline() {
     try { _incomingSipSession.terminate({ status_code: 603, reason_phrase: 'Decline' }); } catch (e) {}
     _incomingSipSession = null;
     _incomingCallType = null;
+    if (_outboundRinging()) startRingback();      // the outbound was only paused while the inbound rang
     show('dialer');
     return;
   }
@@ -6483,7 +6566,32 @@ async function doDecline() {
   hideIncomingOverlay();
   await wsSend({ type:'reject', callId:pendingCall.callId, from:pendingCall.from });
   pendingCall = null;
+  if (_outboundRinging()) startRingback();
   show('dialer');
+}
+
+// ── call-state helpers for the busy guard ──
+let _ocpOutboundRinging = false;      // OCP call placed, not yet connected
+let _stashOutbound = null;            // {callWith, callId} of an OCP outbound that was ringing when an inbound arrived
+function _isCallConnected() { return timerInterval != null; }
+function _sipOutboundRinging() {
+  const s = _sipSession;
+  return !!s && s.direction === 'outgoing' && !s._ocpAnswered && !s.isEstablished() && !s.isEnded();
+}
+function _outboundRinging() { return !_isCallConnected() && (_sipOutboundRinging() || (_ocpOutboundRinging && !pendingCall)); }
+// Accepting an inbound call while an outbound only rings: hang the outbound up quietly (no UI teardown).
+function _cancelRingingOutbound() {
+  if (_sipOutboundRinging()) {
+    _sipSession._ocpCancelled = true;
+    try { _sipSession.terminate(); } catch (e) {}
+    _sipSession = null;
+  }
+  if (_ocpOutboundRinging) {
+    const o = _stashOutbound || { callWith, callId };
+    if (o.callWith) wsSend({ type: 'hangup', with: o.callWith, callId: o.callId });
+  }
+  _ocpOutboundRinging = false; _stashOutbound = null;
+  stopRingback();
 }
 
 // Resolves true once the persistent UA is genuinely usable: connected, and
@@ -6598,11 +6706,14 @@ function initSipUA() {
   ua.on('newRTCSession', (data) => {
     if (data.originator === 'local') return; // our own outbound call
 
-    if (_sipSession || _incomingSipSession || pendingCall || callId) {
+    // Busy only when a call is CONNECTED (or another inbound is already ringing). An outbound that is
+    // merely ringing does not block: the inbound rings, and accepting it cancels the outbound.
+    if (_isCallConnected() || _incomingSipSession || pendingCall) {
       console.warn('[IDT] inbound call while busy — sending 486');
       try { data.session.terminate({ status_code: 486, reason_phrase: 'Busy Here' }); } catch (e) {}
       return;
     }
+    if (_outboundRinging()) stopRingback();
 
     const session = data.session;
     let callerNumber = 'Unknown';
@@ -6778,6 +6889,7 @@ function placeSipCall(e164) {
     });
 
     session.on('ended', ev => {
+      if (session._ocpCancelled) return;
       console.log('[IDT] ended — cause:', ev.cause);
       _emitCallState('ended', { number: e164, cause: ev.cause });
       _sipSession = null;
@@ -6789,6 +6901,7 @@ function placeSipCall(e164) {
     });
 
     session.on('failed', ev => {
+      if (session._ocpCancelled) return;
       console.error('[IDT] failed — cause:', ev.cause);
       _emitCallState('failed', { number: e164, reason: ev.cause || 'unknown' });
       _sipSession = null;
@@ -6821,6 +6934,10 @@ function placeSipCall(e164) {
     return;
   }
   // Check the UA is really connected and registered (not just flagged so) before dialling.
+  if (!(_sipUA && _sipRegistered && _sipUA.isConnected())) {
+    document.getElementById('call-status-detail').textContent = 'Reconnecting…';
+    toast('Reconnecting…');
+  }
   ensureSipReady(8000).then(ok => {
     if (ok) callOnPersistentUA();
     else { toast('Could not connect — try again in a moment'); _emitCallState('failed', { number: e164, reason: 'not_registered' }); endCall(); }
@@ -7198,12 +7315,13 @@ function startTimer() {
     document.getElementById('call-timer').textContent = `${m}:${s}`;
   }, 1000);
 }
-function stopTimer() { console.log('[DIAG] stopTimer called', new Error().stack); clearInterval(timerInterval); timerInterval=null; timerSecs=0; }
+function stopTimer() { console.log('[DIAG] stopTimer called', new Error().stack); _ocpOutboundRinging = false; clearInterval(timerInterval); timerInterval=null; timerSecs=0; }
 
 // ── ringtone — Web Audio, no files needed ──────────────────
 function startRingtone() {
   if (audioCtx) return;
-  audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  audioCtx = _sharedCtx();
+  if (!audioCtx) return;
   let i=0;
   function ring() {
     if (!audioCtx) return;
@@ -7220,12 +7338,14 @@ function startRingtone() {
 }
 function stopRingtone() {
   clearInterval(ringInterval);
-  if (audioCtx) { audioCtx.close(); audioCtx=null; }
+  ringInterval = null;
+  audioCtx = null;                 // the shared context stays open and unlocked
 }
 
 function startRingback() {
   if (ringbackCtx) return;
-  ringbackCtx = new (window.AudioContext||window.webkitAudioContext)();
+  ringbackCtx = _sharedCtx();
+  if (!ringbackCtx) return;
   function beep() {
     if (!ringbackCtx) return;
     const o=ringbackCtx.createOscillator(), g=ringbackCtx.createGain();
@@ -7240,7 +7360,8 @@ function startRingback() {
 }
 function stopRingback() {
   clearInterval(ringbackInt);
-  if (ringbackCtx) { ringbackCtx.close(); ringbackCtx=null; }
+  ringbackInt = null;
+  ringbackCtx = null;
 }
 
 // ── call controls ──────────────────────────────────────────
