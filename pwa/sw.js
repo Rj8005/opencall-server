@@ -1,4 +1,4 @@
-const CACHE = 'ocp-v57';
+const CACHE = 'ocp-v58';
 const ASSETS = ['/lib/jssip.min.js', '/lib/ocp-crypto.js', '/manifest.json', '/ocp-identity.js', '/ocp-account.js', '/ocp-did.js', '/ocp-vault.js', '/ocp-billing.js', '/ocp-kyc.js', '/ocp-secure.js', '/ocp-turn.js', '/ocp-dir.js', '/ocp-route.js', '/ocp-msg.js', '/ocp-ptt.js', '/ocp-ptt-worklet.js', '/embed.js', '/ui.css'];
 
 self.addEventListener('install', e => {
@@ -64,6 +64,20 @@ self.addEventListener('push', event => {
         data: { url: '/?wake=1' }
       });
     }
+  })());
+});
+
+// The browser may rotate or expire the push subscription. Re-subscribe with the same key and tell open pages
+// to hand the new subscription to the server (a closed app picks it up at its next start).
+self.addEventListener('pushsubscriptionchange', event => {
+  event.waitUntil((async () => {
+    try {
+      const old = event.oldSubscription;
+      const key = old && old.options && old.options.applicationServerKey;
+      if (key) await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    } catch (e) {}
+    const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    wins.forEach(c => c.postMessage({ type: 'push_resubscribe' }));
   })());
 });
 

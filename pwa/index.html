@@ -4986,12 +4986,20 @@ function _pushServerBase() {
 
 // Core subscribe-and-register flow.
 // Called either silently (permission already granted) or after an explicit tap.
+let _pushRetries = 0;
 async function subscribePush() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
     console.log('[Push] Not supported — skipping');
     return;
   }
   if (!myIdentity && !APP_EMBED) return; // no identity yet
+  // The subscription is handed to the server over the signal socket; wsSend drops silently when it is
+  // closed, so wait for an open, registered socket (a few tries) instead of losing the subscription.
+  if (!APP_EMBED && !(ws && ws.readyState === 1 && _wsRegistered)) {
+    if (_pushRetries++ < 5) setTimeout(subscribePush, 4000);
+    return;
+  }
+  _pushRetries = 0;
   try {
     const reg      = await navigator.serviceWorker.ready;
     let   sub      = await reg.pushManager.getSubscription();
@@ -7628,8 +7636,10 @@ if ('serviceWorker' in navigator) {
       // existing UA that dropped its binding just needs .register() again;
       // initSipUA() itself no-ops if _sipUA already exists.
       ensureSipReady();
+      _wsEnsure('push', true);          // the signal socket may be the one that died while the tab slept
       return;
     }
+    if (type === 'push_resubscribe') { subscribePush(); return; }   // the browser rotated the push subscription
     if (type !== 'notification_action') return;
     if (action === 'answer' && callData?.callId) {
       pendingCall = { callId: callData.callId, from: callData.from };
