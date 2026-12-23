@@ -405,59 +405,6 @@ body.video-mode .call-timer {
   color: #ff6b6b;
 }
 
-/* ── Relay waiting / share ── */
-.relay-waiting { text-align: center; padding: 8px 0; }
-.rw-icon { font-size: 36px; margin-bottom: 12px; }
-.rw-title { font-size: 16px; font-weight: 600; color: var(--text-primary); }
-.rw-sub { font-size:12px; color: var(--text-muted); line-height: 1.6; margin-top: 6px; }
-.relay-btn {
-  width: 100%; margin-top: 10px;
-  padding: 12px; border-radius: var(--radius-md);
-  font-size: 12px; font-weight: 600; cursor: pointer;
-  border: none; transition: opacity 0.15s;
-}
-.relay-btn:hover { opacity: 0.85; }
-.relay-btn-sms {
-  background: var(--green-dim); color: var(--green);
-  border: 1px solid var(--green-border);
-}
-.relay-btn-call {
-  background: var(--blue-dim); color: var(--blue);
-  border: 1px solid var(--blue-border);
-}
-.share-btn-primary {
-  width: 100%; margin-bottom: 10px;
-  padding: 13px; border-radius: var(--radius-md);
-  background: var(--blue); color: #03161b;
-  font-weight: 700; font-size: 14px;
-  border: none; cursor: pointer; transition: opacity 0.15s;
-}
-.share-btn-primary:hover { opacity: 0.85; }
-.share-section-label {
-  font-size:12px; color: var(--text-muted);
-  letter-spacing: 0.8px; text-transform:none;
-  margin: 14px 0 8px;
-}
-.share-grid {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px;
-}
-.share-btn {
-  background: var(--bg-card); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 9px 4px;
-  text-align: center; cursor: pointer;
-  font-size:12px; color: var(--text-muted);
-  transition: border-color 0.15s;
-}
-.share-btn:hover { border-color: var(--blue-border); color: var(--blue); }
-.share-icon { font-size: 16px; display: block; margin-bottom: 3px; }
-.join-link-box {
-  background: var(--bg-field); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 10px 12px;
-  font-size:12px; font-family: 'DM Mono', monospace;
-  color: var(--text-muted); word-break: break-all;
-  margin-top: 10px; text-align: left;
-}
-
 /* ── Stats row ── */
 .stats-row {
   display: flex; gap: 8px; margin-bottom: 10px;
@@ -864,7 +811,6 @@ input::placeholder { color: var(--text-muted); }
    Browser users (no ?app=1) are completely unaffected; nothing here
    changes their styling. */
 html.app-embed .app-header,
-html.app-embed #register-form-card,
 html.app-embed #register-address-block,
 html.app-embed #register-backup-link,
 html.app-embed #install-hint-card,
@@ -917,23 +863,6 @@ if (APP_EMBED) {
       </div>
       <h1 style="font-family:'Syne',sans-serif;font-size:28px;font-weight:700;color:var(--text-primary);margin:0;">OpenCall</h1>
       <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">Internet calls · No carrier · No cost</div>
-    </div>
-
-    <div class="card" id="register-form-card">
-      <div class="field-group">
-        <label class="card-label" for="input-name">Your name</label>
-        <input type="text" id="input-name" placeholder="Name" autocomplete="name" style="margin-top:4px"/>
-      </div>
-      <div class="field-group" style="margin-top:12px">
-        <label class="card-label" for="input-server">Signal server</label>
-        <input type="text" id="input-server"
-               value="wss://signal.opencall.space"
-               style="margin-top:4px;font-size:12px"/>
-      </div>
-      <button id="btn-claim" class="relay-btn relay-btn-sms"
-              style="margin-top:16px;font-size:13px;padding:14px;">
-        Connect →
-      </button>
     </div>
 
     <div style="margin-top:10px" id="register-address-block">
@@ -1300,50 +1229,6 @@ if (APP_EMBED) {
       </div>
     </div>
 
-    <div class="relay-waiting screen-fade" id="relay-waiting-panel" style="display:none">
-      <div class="rw-icon">&#9728;</div>
-      <div class="rw-title" id="rw-title">Reaching them...</div>
-      <div class="rw-sub" id="rw-sub">Finding relay in their country</div>
-
-      <button class="relay-btn relay-btn-sms" id="btn-relay-sms">
-        &#128241; Send SMS invite via relay
-      </button>
-      <button class="relay-btn relay-btn-call" id="btn-relay-call">
-        &#9742; Trigger missed call via relay
-      </button>
-
-      <button id="share-native" class="share-btn-primary">&#128279; Share invite…</button>
-
-      <div class="share-section-label">Or share the link directly</div>
-      <div class="share-grid">
-        <div class="share-btn" id="share-whatsapp">
-          <span class="share-icon">&#128172;</span>WhatsApp
-        </div>
-        <div class="share-btn" id="share-telegram">
-          <span class="share-icon">&#9992;</span>Telegram
-        </div>
-        <div class="share-btn" id="share-signal">
-          <span class="share-icon">&#128140;</span>Signal
-        </div>
-        <div class="share-btn" id="share-sms">
-          <span class="share-icon">&#128241;</span>SMS
-        </div>
-        <div class="share-btn" id="share-email">
-          <span class="share-icon">&#9993;</span>Email
-        </div>
-        <div class="share-btn" id="share-copy">
-          <span class="share-icon">&#128203;</span>Copy link
-        </div>
-        <div class="share-btn" id="share-qr">
-          <span class="share-icon">&#9638;</span>Show QR
-        </div>
-      </div>
-
-      <div class="join-link-box" id="join-link-display">
-        Generating link...
-      </div>
-    </div>
-
   </div>
 </div>
 
@@ -1530,12 +1415,6 @@ document.addEventListener('click', () => {
 
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'visible') {
-    if (window._callPending) {
-      await requestWakeLock();
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
-        reconnectAndRejoin();
-      }
-    }
     // IDT-DIALOUT: re-register the persistent SIP UA if it dropped while the
     // tab was hidden (mobile browsers suspend WebSocket-backed connections
     // in the background) — otherwise inbound calls silently stop routing.
@@ -1557,12 +1436,6 @@ window.addEventListener('pagehide', () => {
 window.addEventListener('pageshow', () => { ensureSipReady(); });
 window.addEventListener('online',   () => { ensureSipReady(); });
 
-function reconnectAndRejoin() {
-  if (!window._pendingCallId) return;
-  const server = localStorage.getItem('server_url') || 'wss://signal.opencall.space';
-  const name   = _myUsername() || localStorage.getItem('user_name') || myName || '';
-  initSignalServer(server, name);
-}
 
 // ── OCP Identity — Wallet model (BIP-39 + Ed25519) ────────
 // Keys derived from a recovery phrase; never stored on any server.
@@ -4767,38 +4640,6 @@ async function dhtLookup(key) {
   });
 }
 
-async function enumLookup(phoneNumber) {
-  try {
-    // Convert +14165550100 to 0.0.1.0.5.5.5.6.1.4.1.e164.arpa
-    const digits = phoneNumber.replace(/\D/g, '');
-    const reversed = digits.split('').reverse().join('.');
-    const enumDomain = reversed + '.e164.arpa';
-
-    // Query DNS over HTTPS (DoH) — Cloudflare
-    const response = await fetch(
-      'https://cloudflare-dns.com/dns-query?name=' +
-      enumDomain + '&type=NAPTR',
-      { headers: { 'Accept': 'application/dns-json' } }
-    );
-    const data = await response.json();
-
-    if (data.Answer && data.Answer.length > 0) {
-      for (const record of data.Answer) {
-        if (record.data && record.data.includes('sip:')) {
-          const match = record.data.match(/sip:[^\s"]+/);
-          if (match) {
-            console.log('[ENUM] Found SIP address:', match[0]);
-            return match[0];
-          }
-        }
-      }
-    }
-    return null;
-  } catch(e) {
-    console.log('[ENUM] Lookup failed:', e.message);
-    return null;
-  }
-}
 
 async function initRatchetSession(withNumber) {
   const rootKeyMaterial = crypto.getRandomValues(new Uint8Array(32));
@@ -5247,9 +5088,7 @@ let ringInterval  = null;
 let ringbackCtx   = null;
 let ringbackInt   = null;
 let lastHandledCallId = null;
-let relayTimeout         = null;
 let currentDialedNumber  = '';
-let relayCallActive      = false;
 let micStream            = null;
 let audioSendInterval    = null;
 let currentCallId        = null;
@@ -5475,47 +5314,47 @@ function _offerTranscriptDownload() {
 
 // ── Country / platform data ────────────────────────────────
 const COUNTRY_DATA = {
-  'CA': { name:'Canada',        flag:'🇨🇦', prefix:'+1',   platforms:['whatsapp','rcs','telegram'] },
-  'US': { name:'United States', flag:'🇺🇸', prefix:'+1',   platforms:['rcs','imessage','whatsapp','telegram'] },
-  'GB': { name:'United Kingdom',flag:'🇬🇧', prefix:'+44',  platforms:['whatsapp','rcs','telegram'] },
-  'DE': { name:'Germany',       flag:'🇩🇪', prefix:'+49',  platforms:['whatsapp','telegram','rcs'] },
-  'FR': { name:'France',        flag:'🇫🇷', prefix:'+33',  platforms:['whatsapp','telegram','rcs'] },
-  'IT': { name:'Italy',         flag:'🇮🇹', prefix:'+39',  platforms:['whatsapp','telegram','rcs'] },
-  'ES': { name:'Spain',         flag:'🇪🇸', prefix:'+34',  platforms:['whatsapp','telegram','rcs'] },
-  'NL': { name:'Netherlands',   flag:'🇳🇱', prefix:'+31',  platforms:['whatsapp','telegram','rcs'] },
-  'SE': { name:'Sweden',        flag:'🇸🇪', prefix:'+46',  platforms:['whatsapp','telegram','rcs'] },
-  'NO': { name:'Norway',        flag:'🇳🇴', prefix:'+47',  platforms:['whatsapp','telegram','rcs'] },
-  'RU': { name:'Russia',        flag:'🇷🇺', prefix:'+7',   platforms:['telegram','whatsapp','viber'] },
-  'UA': { name:'Ukraine',       flag:'🇺🇦', prefix:'+380', platforms:['telegram','viber','whatsapp'] },
-  'GR': { name:'Greece',        flag:'🇬🇷', prefix:'+30',  platforms:['viber','whatsapp','telegram'] },
-  'RO': { name:'Romania',       flag:'🇷🇴', prefix:'+40',  platforms:['viber','whatsapp','telegram'] },
-  'RS': { name:'Serbia',        flag:'🇷🇸', prefix:'+381', platforms:['viber','whatsapp','telegram'] },
-  'IN': { name:'India',         flag:'🇮🇳', prefix:'+91',  platforms:['whatsapp','telegram','rcs'] },
-  'CN': { name:'China',         flag:'🇨🇳', prefix:'+86',  platforms:['wechat','line','telegram'] },
-  'JP': { name:'Japan',         flag:'🇯🇵', prefix:'+81',  platforms:['line','telegram','whatsapp'] },
-  'KR': { name:'South Korea',   flag:'🇰🇷', prefix:'+82',  platforms:['kakaotalk','telegram','whatsapp'] },
-  'TH': { name:'Thailand',      flag:'🇹🇭', prefix:'+66',  platforms:['line','whatsapp','telegram'] },
-  'TW': { name:'Taiwan',        flag:'🇹🇼', prefix:'+886', platforms:['line','whatsapp','telegram'] },
-  'ID': { name:'Indonesia',     flag:'🇮🇩', prefix:'+62',  platforms:['whatsapp','line','telegram'] },
-  'PH': { name:'Philippines',   flag:'🇵🇭', prefix:'+63',  platforms:['viber','whatsapp','telegram'] },
-  'MM': { name:'Myanmar',       flag:'🇲🇲', prefix:'+95',  platforms:['viber','whatsapp','telegram'] },
-  'PK': { name:'Pakistan',      flag:'🇵🇰', prefix:'+92',  platforms:['whatsapp','telegram','rcs'] },
-  'IR': { name:'Iran',          flag:'🇮🇷', prefix:'+98',  platforms:['telegram','whatsapp','rcs'] },
-  'SA': { name:'Saudi Arabia',  flag:'🇸🇦', prefix:'+966', platforms:['whatsapp','telegram','rcs'] },
-  'AE': { name:'UAE',           flag:'🇦🇪', prefix:'+971', platforms:['whatsapp','telegram','rcs'] },
-  'NG': { name:'Nigeria',       flag:'🇳🇬', prefix:'+234', platforms:['whatsapp','telegram','rcs'] },
-  'KE': { name:'Kenya',         flag:'🇰🇪', prefix:'+254', platforms:['whatsapp','telegram','rcs'] },
-  'ZA': { name:'South Africa',  flag:'🇿🇦', prefix:'+27',  platforms:['whatsapp','telegram','rcs'] },
-  'EG': { name:'Egypt',         flag:'🇪🇬', prefix:'+20',  platforms:['whatsapp','viber','telegram'] },
-  'GH': { name:'Ghana',         flag:'🇬🇭', prefix:'+233', platforms:['whatsapp','telegram','rcs'] },
-  'ET': { name:'Ethiopia',      flag:'🇪🇹', prefix:'+251', platforms:['whatsapp','telegram','rcs'] },
-  'TZ': { name:'Tanzania',      flag:'🇹🇿', prefix:'+255', platforms:['whatsapp','telegram','rcs'] },
-  'BR': { name:'Brazil',        flag:'🇧🇷', prefix:'+55',  platforms:['whatsapp','telegram','rcs'] },
-  'MX': { name:'Mexico',        flag:'🇲🇽', prefix:'+52',  platforms:['whatsapp','telegram','rcs'] },
-  'CO': { name:'Colombia',      flag:'🇨🇴', prefix:'+57',  platforms:['whatsapp','telegram','rcs'] },
-  'AR': { name:'Argentina',     flag:'🇦🇷', prefix:'+54',  platforms:['whatsapp','telegram','rcs'] },
-  'AU': { name:'Australia',     flag:'🇦🇺', prefix:'+61',  platforms:['whatsapp','rcs','telegram'] },
-  'NZ': { name:'New Zealand',   flag:'🇳🇿', prefix:'+64',  platforms:['whatsapp','rcs','telegram'] },
+  'CA': { name:'Canada',        flag:'🇨🇦', prefix:'+1' },
+  'US': { name:'United States', flag:'🇺🇸', prefix:'+1' },
+  'GB': { name:'United Kingdom',flag:'🇬🇧', prefix:'+44' },
+  'DE': { name:'Germany',       flag:'🇩🇪', prefix:'+49' },
+  'FR': { name:'France',        flag:'🇫🇷', prefix:'+33' },
+  'IT': { name:'Italy',         flag:'🇮🇹', prefix:'+39' },
+  'ES': { name:'Spain',         flag:'🇪🇸', prefix:'+34' },
+  'NL': { name:'Netherlands',   flag:'🇳🇱', prefix:'+31' },
+  'SE': { name:'Sweden',        flag:'🇸🇪', prefix:'+46' },
+  'NO': { name:'Norway',        flag:'🇳🇴', prefix:'+47' },
+  'RU': { name:'Russia',        flag:'🇷🇺', prefix:'+7' },
+  'UA': { name:'Ukraine',       flag:'🇺🇦', prefix:'+380' },
+  'GR': { name:'Greece',        flag:'🇬🇷', prefix:'+30' },
+  'RO': { name:'Romania',       flag:'🇷🇴', prefix:'+40' },
+  'RS': { name:'Serbia',        flag:'🇷🇸', prefix:'+381' },
+  'IN': { name:'India',         flag:'🇮🇳', prefix:'+91' },
+  'CN': { name:'China',         flag:'🇨🇳', prefix:'+86' },
+  'JP': { name:'Japan',         flag:'🇯🇵', prefix:'+81' },
+  'KR': { name:'South Korea',   flag:'🇰🇷', prefix:'+82' },
+  'TH': { name:'Thailand',      flag:'🇹🇭', prefix:'+66' },
+  'TW': { name:'Taiwan',        flag:'🇹🇼', prefix:'+886' },
+  'ID': { name:'Indonesia',     flag:'🇮🇩', prefix:'+62' },
+  'PH': { name:'Philippines',   flag:'🇵🇭', prefix:'+63' },
+  'MM': { name:'Myanmar',       flag:'🇲🇲', prefix:'+95' },
+  'PK': { name:'Pakistan',      flag:'🇵🇰', prefix:'+92' },
+  'IR': { name:'Iran',          flag:'🇮🇷', prefix:'+98' },
+  'SA': { name:'Saudi Arabia',  flag:'🇸🇦', prefix:'+966' },
+  'AE': { name:'UAE',           flag:'🇦🇪', prefix:'+971' },
+  'NG': { name:'Nigeria',       flag:'🇳🇬', prefix:'+234' },
+  'KE': { name:'Kenya',         flag:'🇰🇪', prefix:'+254' },
+  'ZA': { name:'South Africa',  flag:'🇿🇦', prefix:'+27' },
+  'EG': { name:'Egypt',         flag:'🇪🇬', prefix:'+20' },
+  'GH': { name:'Ghana',         flag:'🇬🇭', prefix:'+233' },
+  'ET': { name:'Ethiopia',      flag:'🇪🇹', prefix:'+251' },
+  'TZ': { name:'Tanzania',      flag:'🇹🇿', prefix:'+255' },
+  'BR': { name:'Brazil',        flag:'🇧🇷', prefix:'+55' },
+  'MX': { name:'Mexico',        flag:'🇲🇽', prefix:'+52' },
+  'CO': { name:'Colombia',      flag:'🇨🇴', prefix:'+57' },
+  'AR': { name:'Argentina',     flag:'🇦🇷', prefix:'+54' },
+  'AU': { name:'Australia',     flag:'🇦🇺', prefix:'+61' },
+  'NZ': { name:'New Zealand',   flag:'🇳🇿', prefix:'+64' },
 };
 
 const PREFIX_MAP = {
@@ -5538,62 +5377,8 @@ const PREFIX_MAP = {
   '+64':  'NZ',
 };
 
-const PLATFORM_ICONS = {
-  whatsapp:  { icon:'💬', name:'WhatsApp',   color:'#25D366' },
-  telegram:  { icon:'✈️',  name:'Telegram',   color:'#2AABEE' },
-  viber:     { icon:'📳', name:'Viber',       color:'#7360F2' },
-  line:      { icon:'🟩', name:'LINE',        color:'#00B900' },
-  kakaotalk: { icon:'💛', name:'KakaoTalk',  color:'#FAE100' },
-  wechat:    { icon:'🟢', name:'WeChat',     color:'#07C160' },
-  sms:       { icon:'💬', name:'SMS',         color:'#4285F4' },
-  signal:    { icon:'🔵', name:'Signal',      color:'#3A76F0' },
-  zalo:      { icon:'🔷', name:'Zalo',        color:'#0180C7' },
-  email:     { icon:'📧', name:'Email',       color:'#888888' },
-  call:      { icon:'📞', name:'Call first',  color:'#4dff91' },
-  rcs:       { icon:'📨', name:'SMS/RCS',     color:'#4285F4' },
-  imessage:  { icon:'🔵', name:'iMessage',   color:'#007AFF' },
-};
 
-const OCPApiBase = 'https://node.opencall.space';
 
-// ── Channel engine — country scoring map ──────────────────
-const COUNTRY_SCORES = {
-  "IN": { whatsapp:95, sms:80, telegram:65, viber:30, signal:20, email:60, call:90 },
-  "US": { whatsapp:40, sms:95, telegram:25, viber:10, signal:35, email:70, call:85 },
-  "GB": { whatsapp:75, sms:85, telegram:30, viber:15, signal:25, email:70, call:80 },
-  "RU": { whatsapp:50, sms:70, telegram:95, viber:80, signal:15, email:55, call:85 },
-  "IR": { whatsapp:40, sms:60, telegram:95, viber:20, signal:20, email:40, call:85 },
-  "CN": { whatsapp:10, sms:65, telegram:5,  viber:5,  signal:5,  email:50, call:90 },
-  "JP": { whatsapp:35, sms:75, telegram:20, viber:10, signal:15, email:65, call:85 },
-  "KR": { whatsapp:30, sms:80, telegram:20, viber:10, signal:10, email:60, call:85 },
-  "BR": { whatsapp:95, sms:70, telegram:40, viber:15, signal:15, email:50, call:85 },
-  "DE": { whatsapp:80, sms:75, telegram:35, viber:20, signal:40, email:70, call:80 },
-  "NG": { whatsapp:90, sms:80, telegram:40, viber:15, signal:10, email:45, call:85 },
-  "PK": { whatsapp:90, sms:75, telegram:50, viber:20, signal:15, email:40, call:85 },
-  "BD": { whatsapp:85, sms:75, telegram:45, viber:15, signal:10, email:35, call:85 },
-  "ID": { whatsapp:90, sms:75, telegram:55, viber:20, signal:10, email:45, call:85 },
-  "PH": { whatsapp:80, sms:85, telegram:45, viber:60, signal:10, email:50, call:85 },
-  "VN": { whatsapp:70, sms:75, telegram:40, viber:50, signal:10, email:45, call:85 },
-  "UA": { whatsapp:60, sms:70, telegram:70, viber:85, signal:20, email:55, call:85 },
-  "TR": { whatsapp:85, sms:75, telegram:45, viber:25, signal:15, email:55, call:85 },
-  "MX": { whatsapp:90, sms:75, telegram:35, viber:10, signal:15, email:55, call:85 },
-  "AR": { whatsapp:90, sms:70, telegram:40, viber:10, signal:15, email:55, call:85 },
-  "ZA": { whatsapp:90, sms:80, telegram:30, viber:15, signal:10, email:50, call:85 },
-  "EG": { whatsapp:85, sms:70, telegram:45, viber:20, signal:10, email:45, call:85 },
-  "SA": { whatsapp:90, sms:70, telegram:50, viber:20, signal:10, email:50, call:85 },
-  "DEFAULT": { whatsapp:70, sms:80, telegram:40, viber:25, signal:20, email:60, call:85 }
-};
-
-const CHANNEL_CONFIG = {
-  whatsapp:    { label:'WhatsApp',           emoji:'💬', color:'#25D366' },
-  telegram:    { label:'Telegram',           emoji:'✈️',  color:'#0088cc' },
-  sms:         { label:'SMS',                emoji:'📱', color:'#666666' },
-  viber:       { label:'Viber',              emoji:'📳', color:'#7360F2' },
-  signal:      { label:'Signal',             emoji:'🔵', color:'#3A76F0' },
-  email:       { label:'Email',              emoji:'📧', color:'#EA4335' },
-  call:        { label:'Call first',         emoji:'📞', color:'#34A853' },
-  missed_call: { label:'missed call notify', emoji:'📞', color:'#34A853' }
-};
 
 // ── WebRTC config — STUN + TURN for mobile NAT traversal ──
 // TURN credentials are never in the source: ocp-turn.js fetches short-lived ones
@@ -5643,10 +5428,6 @@ function showCallingScreen(number) {
   document.getElementById('call-status-detail').textContent = 'Connecting...';
   document.getElementById('call-route-info').textContent = 'routing...';
   document.getElementById('call-timer').textContent = '0:00';
-  const waitPanel = document.getElementById('relay-waiting-panel');
-  const callUi    = document.getElementById('call-screen-ui');
-  if (waitPanel) waitPanel.style.display = 'none';
-  if (callUi)    callUi.style.display    = '';
   showActiveCallOverlay();
   startRingback();
 }
@@ -5884,7 +5665,7 @@ async function onMessage(msg) {
 
     case 'unavailable':
       endCall();
-      showInviteBanner(msg.number);
+      toast(msg.reason === 'unknown_user' ? 'No one found with that username' : 'They did not answer');
       break;
 
     case 'free_invite_ready':
@@ -5896,11 +5677,6 @@ async function onMessage(msg) {
 
     case 'callee_joined': {
       if (typeof _ffOnJoined === 'function') _ffOnJoined(msg.callId);
-      const waitPanel = document.getElementById('relay-waiting-panel');
-      if (waitPanel) waitPanel.style.display = 'none';
-      const callUi = document.getElementById('call-screen-ui');
-      if (callUi) callUi.style.display = '';
-      window._callPending = false;
       releaseWakeLock();
       stopRingback();
 
@@ -6247,138 +6023,10 @@ async function onMessage(msg) {
   }
 }
 
-// ── relay choice panel ────────────────────────────────────
-// ── status message (shared by USSD + relay flows) ──────────
-function showStatus(msg) {
-  const lbl = document.getElementById('call-status-detail');
-  if (lbl) lbl.textContent = msg;
-  toast(msg, 4000);
-}
 
-// ── share card / waiting panel ─────────────────────────────
-function showShareCard(link, cId, shareOptions) {
-  setConnectionStatus('routing');
-  window._callPending   = true;
-  window._pendingCallId = cId;
-  window._shareLink     = link;
-  requestWakeLock();
 
-  // Populate link display
-  const linkBox = document.getElementById('join-link-display');
-  if (linkBox) linkBox.textContent = link;
 
-  // Build share URLs from link and callee number
-  const toNumber = (callWith && !callWith.startsWith('link:')) ? callWith : '';
-  const num      = toNumber.replace(/[^0-9]/g, '');
-  // link is already a URL with pct-encoded chars (e.g. %2B for +).
-  // Decode once so encodeURIComponent doesn't double-encode % → %25.
-  let linkForMsg;
-  try { linkForMsg = decodeURIComponent(link); } catch(e) { linkForMsg = link; }
-  const textMsg  = encodeURIComponent('Answer my free call — no app needed: ' + linkForMsg);
-  const linkEnc  = encodeURIComponent(link); // used as ?url= param value — single encoding is correct
 
-  const shareDefs = {
-    'share-whatsapp': ['whatsapp://send?phone=' + num + '&text=' + textMsg,
-                       'https://wa.me/' + num + '?text=' + textMsg, 'whatsapp'],
-    'share-telegram': ['tg://msg_url?url=' + linkEnc,
-                       'https://t.me/share/url?url=' + linkEnc, 'telegram'],
-    'share-signal':   ['https://signal.me/#p/' + toNumber,
-                       'https://signal.me/', 'signal'],
-    'share-sms':      ['sms:' + toNumber + '?body=' + textMsg,
-                       'sms:' + toNumber + '?body=' + textMsg, 'sms'],
-    'share-email':    ['mailto:?subject=' + encodeURIComponent('Answer my OpenCall') +
-                       '&body=' + textMsg, null, 'email'],
-  };
-  Object.entries(shareDefs).forEach(([id, [url, fallback, platform]]) => {
-    const el = document.getElementById(id);
-    if (el) el.onclick = () => openShareDirect(url, fallback || url, platform, toNumber);
-  });
-  const copyEl = document.getElementById('share-copy');
-  if (copyEl) copyEl.onclick = () => copyAnswerLink(link);
-
-  const nativeEl = document.getElementById('share-native');
-  if (nativeEl) nativeEl.onclick = () => nativeShare(window._shareLink);
-
-  const qrEl = document.getElementById('share-qr');
-  if (qrEl) qrEl.onclick = () => showQRCode(window._shareLink);
-
-  // Relay buttons: no-op until relay_found wires them
-  const bSMS  = document.getElementById('btn-relay-sms');
-  const bCall = document.getElementById('btn-relay-call');
-  if (bSMS)  bSMS.onclick  = () => toast('Searching for relay...');
-  if (bCall) bCall.onclick = () => toast('Searching for relay...');
-
-  // Show waiting panel, hide call avatar UI
-  const waitPanel = document.getElementById('relay-waiting-panel');
-  const callUi    = document.getElementById('call-screen-ui');
-  if (waitPanel) waitPanel.style.display = '';
-  if (callUi)    callUi.style.display    = 'none';
-}
-
-function openShareDirect(url, fallback, platform, toNumber) {
-  // Running inside the Android APK WebView — use native bridge
-  if (window.Android) {
-    try {
-      switch (platform) {
-        case 'whatsapp': {
-          const m   = (fallback || '').match(/wa\.me\/(\d+)\?text=(.+)/);
-          const num = m ? ('+' + m[1]) : (toNumber || '');
-          const msg = m ? decodeURIComponent(m[2]) : '';
-          window.Android.openWhatsApp(num, msg);
-          return;
-        }
-        case 'telegram': {
-          const u   = new URL(fallback);
-          const msg = decodeURIComponent(u.searchParams.get('text') || u.searchParams.get('url') || '');
-          window.Android.openTelegram(toNumber || '', msg);
-          return;
-        }
-        case 'sms': {
-          const m   = (url || '').match(/sms:([^?]+)\?body=(.+)/);
-          const num = m ? m[1] : (toNumber || '');
-          const msg = m ? decodeURIComponent(m[2]) : '';
-          window.Android.openSMS(num, msg);
-          return;
-        }
-      }
-    } catch(e) {}
-  }
-
-  // Running in a browser
-  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-  if (isMobile) {
-    window.location.href = url;
-    setTimeout(() => { window.open(fallback, '_blank'); }, 1500);
-  } else {
-    window.open(fallback, '_blank');
-  }
-}
-
-function copyAnswerLink(link) {
-  navigator.clipboard.writeText(link).then(() => {
-    toast('Link copied');
-    const sub = document.getElementById('rw-sub');
-    if (sub) {
-      sub.textContent = 'Link copied — paste it to them';
-      setTimeout(() => {
-        if (sub.textContent === 'Link copied — paste it to them')
-          sub.textContent = 'Waiting for them to open the link...';
-      }, 3000);
-    }
-  });
-}
-
-function nativeShare(link) {
-  if (navigator.share) {
-    navigator.share({
-      title: 'Answer my free call',
-      text:  'Tap to answer my free call — no app needed',
-      url:   link
-    });
-  } else {
-    copyAnswerLink(link);
-  }
-}
 
 function showQRCode(link) {
   if (!link) return;
@@ -6412,677 +6060,40 @@ function showQRCode(link) {
 
 // ── invite panel — worldwide reach-out system ──────────────
 
-function invMsg(inviteUrl) {
-  const url = inviteUrl || window._invLink || 'https://opencall.net/join';
-  return 'Hey! Call me free on OpenCall (no app needed):\n' + url +
-         '\nJust tap the link, browser opens, one tap to answer.';
-}
 
-function buildDeeplink(channel, phone, inviteUrl) {
-  const digits = (phone || '').replace(/\D/g, '');
-  const clean  = (phone || '').replace(/[^+\d]/g, '');
-  const encMsg = encodeURIComponent(invMsg(inviteUrl));
-  const encUrl = encodeURIComponent(inviteUrl || '');
-  switch (channel) {
-    case 'whatsapp':  return 'https://wa.me/' + digits + '?text=' + encMsg;
-    case 'telegram':  return 'https://t.me/share/url?url=' + encUrl + '&text=' + encMsg;
-    case 'viber':     return 'viber://forward?text=' + encMsg;
-    case 'line':      return 'https://line.me/R/share?text=' + encMsg;
-    case 'kakaotalk': return 'kakaotalk://sendurl?url=' + encUrl + '&text=' + encMsg;
-    case 'sms':       return 'sms:' + clean + '?body=' + encMsg;
-    case 'signal':    return 'https://signal.me/#p/' + clean;
-    case 'zalo':      return 'https://zalo.me/' + digits;
-    case 'call':      return 'tel:' + clean;
-    default:          return null;
-  }
-}
 
-function invClickChannel(ch) {
-  const link = window._invDeeplinks && window._invDeeplinks[ch];
-  if (!link) return;
-  if (/^(sms:|tel:|viber:|kakaotalk:)/i.test(link)) {
-    window.location.href = link;
-  } else {
-    window.open(link, '_blank');
-  }
-}
 
-function invCopyLink() {
-  const url = window._invLink || '';
-  navigator.clipboard.writeText(url).then(() => {
-    toast('Invite link copied');
-    const btn = document.querySelector('.inv-copy-btn');
-    if (btn) {
-      const orig = btn.textContent;
-      btn.textContent = 'Copied ✓';
-      setTimeout(() => { btn.textContent = orig; }, 2000);
-    }
-  });
-}
 
-async function invSendAuto(channel) {
-  const btnId    = channel === 'textbelt' ? 'inv-tbelt-btn' : 'inv-waapi-btn';
-  const btn      = document.getElementById(btnId);
-  const resultEl = document.getElementById('inv-auto-result');
-  // Button stays disabled for the lifetime of this attempt — no retry loop.
-  if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
-  if (resultEl) { resultEl.className = 'inv-send-result'; resultEl.textContent = ''; }
 
-  const wsUrl   = (document.getElementById('input-server')?.value || localStorage.getItem('server_url') || 'wss://signal.opencall.space').trim();
-  const baseUrl = wsUrl.replace(/^wss:\/\//, 'https://').replace(/^ws:\/\//, 'http://');
 
-  const ctrl  = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 10000);
-  try {
-    const res = await fetch(baseUrl + '/invite/send', {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal:  ctrl.signal,
-      body:    JSON.stringify({
-        channel,
-        phone:    window._invPhone,
-        url:      window._invLink,
-        from_ocp: myIdentity?.ocp_address || null
-      })
-    });
-    clearTimeout(timer);
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      if (resultEl) {
-        resultEl.className   = 'inv-send-result ok';
-        resultEl.textContent = '✓ ' + (data.message || (channel === 'textbelt' ? 'SMS sent' : 'Sent via API'));
-      }
-    } else {
-      if (resultEl) { resultEl.className = 'inv-send-result err'; resultEl.textContent = '✗ Failed, try manually'; }
-      // button stays disabled — caller should use manual deep-link buttons instead
-    }
-  } catch(e) {
-    clearTimeout(timer);
-    if (resultEl) {
-      resultEl.className   = 'inv-send-result err';
-      resultEl.textContent = 'Server unavailable — use the buttons above to send manually';
-    }
-    // button stays disabled — no retry
-  }
-}
 
-function invToggleEmail() {
-  const el = document.getElementById('inv-expand');
-  if (!el) return;
-  if (el.dataset.mode === 'email') { el.innerHTML = ''; el.dataset.mode = ''; return; }
-  el.dataset.mode = 'email';
-  el.innerHTML = `
-    <div class="inv-email-row">
-      <input type="email" id="inv-email-inp" placeholder="their@email.com" aria-label="Recipient email" autocomplete="email">
-      <button class="inv-email-send" onclick="invSendEmail()">Send invite</button>
-    </div>
-    <div id="inv-email-result" class="inv-send-result"></div>
-  `;
-  document.getElementById('inv-email-inp').focus();
-}
 
-async function invSendEmail() {
-  const addr = (document.getElementById('inv-email-inp')?.value || '').trim();
-  if (!addr) { document.getElementById('inv-email-inp')?.focus(); return; }
-  const sendBtn  = document.querySelector('.inv-email-send');
-  const resultEl = document.getElementById('inv-email-result');
-  // Button stays disabled — single attempt only, no retry loop.
-  if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = 'Sending…'; }
-
-  const wsUrl   = (document.getElementById('input-server')?.value || localStorage.getItem('server_url') || 'wss://signal.opencall.space').trim();
-  const baseUrl = wsUrl.replace(/^wss:\/\//, 'https://').replace(/^ws:\/\//, 'http://');
-
-  const ctrl  = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 10000);
-  try {
-    const res = await fetch(baseUrl + '/invite/send', {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal:  ctrl.signal,
-      body:    JSON.stringify({
-        channel:  'email',
-        email:    addr,
-        phone:    window._invPhone,
-        url:      window._invLink,
-        from_ocp: myIdentity?.ocp_address || null
-      })
-    });
-    clearTimeout(timer);
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      if (resultEl) { resultEl.className = 'inv-send-result ok'; resultEl.textContent = '✓ ' + (data.message || 'Invite email sent'); }
-      if (sendBtn) sendBtn.textContent = 'Sent ✓';
-    } else {
-      if (resultEl) { resultEl.className = 'inv-send-result err'; resultEl.textContent = '✗ Failed to send email'; }
-      // button stays disabled — no retry
-    }
-  } catch(e) {
-    clearTimeout(timer);
-    if (resultEl) {
-      resultEl.className   = 'inv-send-result err';
-      resultEl.textContent = 'Server unavailable — use the buttons above to send manually';
-    }
-    // button stays disabled — no retry
-  }
-}
-
-function invShowWeChatQR() {
-  const el = document.getElementById('inv-expand');
-  if (!el) return;
-  if (el.dataset.mode === 'wechat') { el.innerHTML = ''; el.dataset.mode = ''; return; }
-  el.dataset.mode = 'wechat';
-  el.innerHTML = `
-    <div class="inv-wechat-box">
-      WeChat doesn't support direct links.<br>Show them this QR code:
-      <div class="inv-qr-wrap">
-        <div class="inv-qr-box" id="inv-qr-node"></div>
-        <div class="inv-qr-hint">They scan with WeChat's built-in scanner</div>
-      </div>
-    </div>
-  `;
-  if (typeof QRCode === 'undefined') {
-    const s  = document.createElement('script');
-    s.src    = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
-    s.onload = _invRenderQR;
-    s.onerror = _invRenderQR;
-    document.head.appendChild(s);
-  } else {
-    _invRenderQR();
-  }
-}
-
-function _invRenderQR() {
-  const node = document.getElementById('inv-qr-node');
-  if (!node) return;
-  const link = window._invLink || 'https://opencall.net/join';
-  if (typeof QRCode !== 'undefined') {
-    new QRCode(node, { text: link, width: 168, height: 168,
-      colorDark: '#c8f55a', colorLight: '#0a0a0a' });
-  } else {
-    const img = document.createElement('img');
-    img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=168x168&data=' +
-              encodeURIComponent(link) + '&color=c8f55a&bgcolor=0a0a0a';
-    img.width = 168; img.height = 168; img.alt = 'QR code';
-    node.appendChild(img);
-  }
-}
 
 // ── Channel engine — zero-setup worldwide invite system ───
 
-function detectCountry(e164) {
-  const n = e164.replace('+', '');
-  const prefixMap = {
-    '91':'IN',  '1':'US',   '44':'GB',  '7':'RU',   '98':'IR',
-    '86':'CN',  '81':'JP',  '82':'KR',  '55':'BR',  '49':'DE',
-    '234':'NG', '92':'PK',  '880':'BD', '62':'ID',  '63':'PH',
-    '84':'VN',  '380':'UA', '90':'TR',  '52':'MX',  '54':'AR',
-    '27':'ZA',  '20':'EG',  '966':'SA', '971':'AE', '60':'MY',
-    '66':'TH',  '94':'LK',  '977':'NP', '256':'UG',
-    '254':'KE', '233':'GH', '213':'DZ', '212':'MA'
-  };
-  for (const len of [3, 2, 1]) {
-    const prefix = n.substring(0, len);
-    if (prefixMap[prefix]) return prefixMap[prefix];
-  }
-  return 'DEFAULT';
-}
 
-function buildDeepLinks(e164, inviteURL) {
-  const num = e164.replace('+', '');
-  const msg = encodeURIComponent(
-    `Hey! Call me free on OpenCall — no app needed, just tap: ${inviteURL}`
-  );
-  return {
-    whatsapp: `https://wa.me/${num}?text=${msg}`,
-    telegram: `https://t.me/${e164}`,
-    sms:      `sms:${e164}?body=${msg}`,
-    viber:    `viber://chat?number=%2B${num}`,
-    signal:   `https://signal.me/#p/${e164}`,
-    email:    `mailto:?subject=Join me on OpenCall&body=${msg}`,
-    call:     `tel:${e164}`
-  };
-}
 
-function getRankedChannels(e164) {
-  const country = detectCountry(e164);
-  const scores  = COUNTRY_SCORES[country] || COUNTRY_SCORES['DEFAULT'];
-  return Object.entries(scores)
-    .sort((a, b) => b[1] - a[1])
-    .map(([channel, score]) => ({ channel, score, country }));
-}
 
-function openChannel(url) {
-  if (!url) return;
-  if (/Android|iPhone|iPad/i.test(navigator.userAgent)) {
-    window.location.href = url;
-  } else {
-    window.open(url, '_blank');
-  }
-}
 
-// FIX 3 — SMS: opens SMS app on mobile, falls back to WhatsApp Web on desktop
-function handleSMSButton(e164, inviteURL) {
-  const msg      = encodeURIComponent('Call me free on OpenCall — just tap: ' + inviteURL);
-  const isMobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
-  if (isMobile) {
-    window.location.href = 'sms:' + e164 + '?body=' + msg;
-  } else {
-    const num = e164.replace('+', '');
-    window.open('https://wa.me/' + num + '?text=' + msg, '_blank');
-    const lbl = document.getElementById('sms-btn-label');
-    if (lbl) lbl.textContent = 'Opened WhatsApp Web';
-  }
-}
 
-// FIX 4 — Telegram: tries app deep-link first, falls back to web after 1.5 s
-function handleTelegramButton(e164) {
-  const num     = e164.replace('+', '');
-  const appLink = 'tg://resolve?phone=' + num;
-  const webLink = 'https://telegram.me/+' + num;
-  window.location.href = appLink;
-  setTimeout(() => { window.open(webLink, '_blank'); }, 1500);
-}
 
-// FIX 5 — Viber: native scheme on mobile, Viber Web on desktop
-function handleViberButton(e164) {
-  const num = e164.replace('+', '');
-  if (/Android|iPhone|iPad/i.test(navigator.userAgent)) {
-    window.location.href = 'viber://chat?number=%2B' + num;
-  } else {
-    window.open('https://viber.com/+' + num, '_blank');
-  }
-}
 
-// FIX 6 — Email: must use location.href, not window.open
-function handleEmailButton(inviteURL) {
-  const subject = encodeURIComponent('Join me on OpenCall');
-  const body    = encodeURIComponent(
-    'Hey!\n\n' +
-    'I want to call you free using OpenCall.\n\n' +
-    'No app needed — just tap this link:\n' +
-    inviteURL + '\n\n' +
-    'Works in any browser, completely free.'
-  );
-  window.location.href = 'mailto:?subject=' + subject + '&body=' + body;
-}
 
-function renderChannelButtons(e164, inviteURL) {
-  const ranked = getRankedChannels(e164);
-  const links  = buildDeepLinks(e164, inviteURL);
-  const grid   = document.getElementById('channel-grid');
-  if (!grid) return;
-  grid.innerHTML = '';
 
-  ranked.forEach(({ channel, score }) => {
-    const cfg = CHANNEL_CONFIG[channel];
-    if (!cfg) return;
-    const { label, emoji, color } = cfg;
-    const link = links[channel];
-    const btn  = document.createElement('button');
-    btn.className = 'channel-btn';
-    btn.style.borderColor = color;
-
-    // Build inner HTML and wire onclick per channel
-    if (channel === 'whatsapp') {
-      // FIX 2 — WhatsApp: add hint below score
-      btn.innerHTML = `
-        <span class="ch-emoji">${emoji}</span>
-        <span class="ch-label">${label}</span>
-        <span class="ch-score" style="color:${color}">${score}%</span>
-        <span class="ch-hint">tap Send in WA</span>
-      `;
-      btn.onclick = () => { openChannel(link); showWaiting(e164, channel); };
-
-    } else if (channel === 'sms') {
-      // FIX 3 — SMS: labelled span gets id for desktop swap
-      btn.innerHTML = `
-        <span class="ch-emoji">${emoji}</span>
-        <span class="ch-label" id="sms-btn-label">${label}</span>
-        <span class="ch-score" style="color:${color}">${score}%</span>
-      `;
-      btn.onclick = () => { handleSMSButton(e164, inviteURL); showWaiting(e164, channel); };
-
-    } else if (channel === 'telegram') {
-      // FIX 4 — Telegram: app deep-link + web fallback
-      btn.innerHTML = `
-        <span class="ch-emoji">${emoji}</span>
-        <span class="ch-label">${label}</span>
-        <span class="ch-score" style="color:${color}">${score}%</span>
-      `;
-      btn.onclick = () => { handleTelegramButton(e164); showWaiting(e164, channel); };
-
-    } else if (channel === 'viber') {
-      // FIX 5 — Viber: native on mobile, web on desktop
-      btn.innerHTML = `
-        <span class="ch-emoji">${emoji}</span>
-        <span class="ch-label">${label}</span>
-        <span class="ch-score" style="color:${color}">${score}%</span>
-      `;
-      btn.onclick = () => { handleViberButton(e164); showWaiting(e164, channel); };
-
-    } else if (channel === 'email') {
-      // FIX 6 — Email: location.href for mailto
-      btn.innerHTML = `
-        <span class="ch-emoji">${emoji}</span>
-        <span class="ch-label">${label}</span>
-        <span class="ch-score" style="color:${color}">${score}%</span>
-      `;
-      btn.onclick = () => { handleEmailButton(inviteURL); showWaiting(e164, channel); };
-
-    } else if (channel === 'call') {
-      // FIX 8 — Call first: server missed-call, tel: only as fallback
-      btn.id = 'missed-call-btn';
-      btn.innerHTML = `
-        <span class="ch-emoji">${emoji}</span>
-        <span class="ch-label">${label}</span>
-        <span class="ch-score" style="color:${color}">${score}%</span>
-      `;
-      btn.onclick = () => sendMissedCall(e164, inviteURL);
-
-    } else {
-      // Signal and any future channels
-      btn.innerHTML = `
-        <span class="ch-emoji">${emoji}</span>
-        <span class="ch-label">${label}</span>
-        <span class="ch-score" style="color:${color}">${score}%</span>
-      `;
-      btn.onclick = () => { openChannel(link); showWaiting(e164, channel); };
-    }
-
-    grid.appendChild(btn);
-  });
-}
-
-function showWaiting(e164, channel) {
-  const panel = document.getElementById('invite-panel');
-  if (!panel) return;
-  const cfg = CHANNEL_CONFIG[channel] || { label: channel };
-  panel.innerHTML = `
-    <div class="waiting-state">
-      <div class="pulse-ring"></div>
-      <div class="waiting-text">Invite sent via ${escHtml(cfg.label)}</div>
-      <div class="waiting-sub">Waiting for ${escHtml(e164)} to join OpenCall…</div>
-      <button class="inv-auto-btn" onclick="showInvitePanel()" style="margin-top:8px">
-        Try another way
-      </button>
-    </div>
-  `;
-  startJoinPolling(e164);
-}
 
 // (number-based join polling removed with the phone→OCP directory)
 function startJoinPolling() {}
 
 
-function showInvitePanel() {
-  showInviteBanner(window._invPhone);
-}
-
-function copyInviteLink() {
-  const url = window._invLink || '';
-  navigator.clipboard.writeText(url).then(() => {
-    toast('Invite link copied');
-    const btn = document.querySelector('#invite-panel .inv-copy-btn');
-    if (btn) {
-      const orig = btn.textContent;
-      btn.textContent = 'Copied ✓';
-      setTimeout(() => { btn.textContent = orig; }, 2000);
-    }
-  });
-}
-
-// FIX 8 — Call first: POST missed-call to server; tel: only as last resort
-async function sendMissedCall(e164, inviteURL) {
-  const btn = document.getElementById('missed-call-btn');
-  if (btn) { btn.innerHTML = '📞 Sending missed call...'; btn.disabled = true; }
-
-  try {
-    const resp = await fetch(
-      OCPApiBase + '/reach/missed-call' +
-      '?to=' + encodeURIComponent(e164) +
-      '&inviteURL=' + encodeURIComponent(inviteURL),
-      { signal: AbortSignal.timeout(10000) }
-    );
-    const data = await resp.json();
-
-    if (data.success) {
-      if (btn) { btn.innerHTML = '✓ Missed call sent!'; btn.style.borderColor = '#BFFF00'; }
-      showWaiting(e164, 'missed_call');
-    } else if (data.fallback === 'sip_not_configured') {
-      if (btn) {
-        btn.innerHTML = '📞 Call them manually';
-        btn.disabled  = false;
-        btn.onclick   = () => { window.location.href = 'tel:' + e164; };
-      }
-    } else {
-      if (btn) { btn.innerHTML = '✗ Failed — try another option'; btn.disabled = false; }
-    }
-  } catch(err) {
-    if (btn) {
-      btn.innerHTML = '📞 Call them manually';
-      btn.disabled  = false;
-      btn.onclick   = () => { window.location.href = 'tel:' + e164; };
-    }
-  }
-}
 
 
-async function sendViaTextBelt(e164, inviteURL) {
-  const btn = document.getElementById('textbelt-btn');
-  const statusEl = document.getElementById('textbelt-status');
-  if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Sending SMS...'; }
 
-  const phone = e164 || window._invPhone;
-  const url = inviteURL || window.currentInviteURL || window._invLink;
 
-  try {
-    const resp = await fetch(OCPApiBase + '/reach/sms', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        to: phone,
-        inviteURL: url,
-        fromName: myName || 'Someone'
-      }),
-      signal: AbortSignal.timeout(20000)
-    });
 
-    const data = await resp.json();
 
-    if (data.success) {
-      const methodLabel = {
-        'email_to_sms': '✓ SMS sent via carrier gateway',
-        'textbelt':     '✓ SMS sent via TextBelt',
-        'fast2sms':     '✓ SMS sent via Fast2SMS',
-      }[data.method] || '✓ SMS sent';
 
-      if (btn) {
-        btn.innerHTML = methodLabel;
-        btn.style.background = 'rgba(191,255,0,0.15)';
-        btn.style.borderColor = '#BFFF00';
-      }
-      if (statusEl) {
-        statusEl.textContent = 'Delivered to ' + phone;
-        statusEl.style.color = '#BFFF00';
-      }
-      showWaiting(phone, 'sms');
-    } else {
-      if (btn) {
-        btn.innerHTML = '✗ SMS unavailable — use buttons above';
-        btn.disabled = false;
-      }
-      if (statusEl) {
-        statusEl.textContent = data.error || 'Failed';
-        statusEl.style.color = '#ff6b6b';
-      }
-    }
-  } catch(err) {
-    if (btn) { btn.innerHTML = '✗ Failed — use buttons above'; btn.disabled = false; }
-    if (statusEl) { statusEl.innerHTML = '<small style="color:var(--ui-text-muted)">' + escHtml(err.message) + '</small>'; }
-  }
-}
 
-async function sendViaFast2SMS(e164, inviteURL) {
-  const btn = document.getElementById('fast2sms-btn');
-  const statusEl = document.getElementById('fast2sms-status');
-  if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Sending India SMS...'; }
 
-  const phone = e164 || window._invPhone;
-  const url = inviteURL || window.currentInviteURL || window._invLink;
-
-  try {
-    const resp = await fetch(OCPApiBase + '/reach/fast2sms', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to: phone, inviteURL: url }),
-      signal: AbortSignal.timeout(15000)
-    });
-    const data = await resp.json();
-    if (data.success) {
-      if (btn) { btn.innerHTML = '✓ India SMS sent!'; btn.style.borderColor = '#BFFF00'; }
-      if (statusEl) { statusEl.textContent = 'SMS sent to ' + phone; statusEl.style.color = '#BFFF00'; }
-      showWaiting(phone, 'sms');
-    } else {
-      const errMsg = data.error?.message || JSON.stringify(data.error) || 'Failed';
-      if (btn) { btn.innerHTML = '✗ ' + escHtml(errMsg.substring(0,40)); btn.disabled = false; }
-      if (statusEl) {
-        const num = (phone||'').replace('+','');
-        const msg = encodeURIComponent('Call me free on OpenCall: ' + url);
-        statusEl.innerHTML = 'Use <a href="https://wa.me/' + encodeURIComponent(num) +
-          '?text=' + msg + '" target="_blank" style="color:#25D366">WhatsApp instead →</a>';
-      }
-    }
-  } catch(err) {
-    if (btn) { btn.innerHTML = '✗ Failed — use WhatsApp'; btn.disabled = false; }
-  }
-}
-
-// FIX 1 — Invite token: never returns undefined; generates local hash on 404
-async function getInviteURL(myOCPAddress) {
-  try {
-    const resp = await fetch(
-      OCPApiBase + '/invite/token' +
-      '?from=' + encodeURIComponent(myOCPAddress),
-      { signal: AbortSignal.timeout(5000) }
-    );
-    if (!resp.ok) throw new Error('404');
-    const data = await resp.json();
-    if (!data.url) throw new Error('no_url');
-    return data.url;
-  } catch(e) {
-    const hash = myOCPAddress ? myOCPAddress.substring(4, 12) : Date.now().toString(36);
-    return 'https://opencall-server.vercel.app/join/' + hash;
-  }
-}
-
-// Fallback shown when the invite panel throws unexpectedly.
-function _invShowFallback(to, inviteUrl) {
-  document.getElementById('invite-panel')?.remove();
-  const url        = inviteUrl || window._invLink || 'https://opencall.net/join/' + Date.now().toString(36);
-  window._invLink  = url;
-  window._invPhone = to;
-  const safeUrl    = escHtml(url);
-  const banner     = document.createElement('div');
-  banner.id        = 'invite-panel';
-  banner.className = 'invite-banner';
-  banner.innerHTML = `
-    <div class="invite-banner-msg">Copy this link and send manually:</div>
-    <div class="inv-link-row">
-      <input class="inv-link-inp" type="text" readonly aria-label="Invite link" value="${safeUrl}">
-      <button class="inv-copy-btn" onclick="invCopyLink()">Copy link</button>
-    </div>
-  `;
-  const anchor = document.getElementById('country-selector') || document.querySelector('.num-display');
-  if (anchor) anchor.parentNode.insertBefore(banner, anchor.nextSibling);
-}
-
-async function showInviteBanner(to) {
-  let inviteUrl = 'https://opencall.net/join/' + Date.now().toString(36);
-  try {
-    document.getElementById('invite-panel')?.remove();
-    window._invPhone = to;
-
-    // FIX 1 — always get a valid invite URL, never undefined
-    inviteUrl = await getInviteURL(myIdentity?.ocp_address || '');
-    window._invLink        = inviteUrl;
-    window.currentInviteURL = inviteUrl;
-
-    // Country info — use scored engine for channel ranking, COUNTRY_DATA for flag/name
-    const countryCode = detectCountry(to);
-    const countryData = COUNTRY_DATA[countryCode] || null;
-    const flagEmoji   = countryData ? countryData.flag : '🌍';
-    const countryName = countryData ? countryData.name : 'International';
-    const safeUrl     = escHtml(inviteUrl);
-
-    const panel = document.createElement('div');
-    panel.id        = 'invite-panel';
-    panel.className = 'invite-banner';
-    panel.innerHTML = `
-      <div class="invite-header">
-        <span class="red-dot">●</span>
-        <span>${escHtml(to)} is not on OpenCall yet</span>
-      </div>
-      <div class="invite-sub">Choose how to send them the join link:</div>
-      <div class="invite-link-row">
-        <input id="invite-link-input" class="inv-link-inp" type="text" readonly aria-label="Invite link" value="${safeUrl}">
-        <button class="inv-copy-btn" onclick="copyInviteLink()">Copy</button>
-      </div>
-      <div class="country-row">
-        <span style="font-size:20px">${flagEmoji}</span>
-        <span style="font-weight:600;color:var(--tx)">${countryName}</span>
-        <span class="muted">· Best options for this region:</span>
-      </div>
-      <div id="channel-grid"></div>
-      ${detectCountry(to) === 'IN' ? `
-        <div class="auto-send-row" style="margin-top:4px">
-          <button id="fast2sms-btn"
-            style="padding:12px;border-radius:var(--r);
-                   border:1px solid rgba(200,245,90,0.3);
-                   background:rgba(200,245,90,0.08);
-                   color:var(--accent);font-family:var(--mono);
-                   font-size:12px;cursor:pointer;width:100%;
-                   display:flex;align-items:center;
-                   justify-content:center;gap:8px"
-            onclick="sendViaFast2SMS(window._invPhone, window.currentInviteURL)">
-            🇮🇳 Send India SMS (Fast2SMS free trial)
-          </button>
-          <div id="fast2sms-status" style="font-size:12px;text-align:center;padding:4px 0;min-height:18px"></div>
-        </div>
-      ` : ''}
-      <div class="auto-send-row">
-        <div class="divider">or send automatically</div>
-        <button id="textbelt-btn"
-          onclick="sendViaTextBelt(window._invPhone, window.currentInviteURL)">
-          📨 Send SMS automatically (free)
-        </button>
-        <div id="textbelt-status"></div>
-      </div>
-      <button class="relay-btn relay-btn-sms msg-instead-btn"
-              style="margin-top:8px;font-size:12px">
-        💬 Message instead (SMS relay)
-      </button>
-    `;
-
-    const anchor = document.getElementById('country-selector') || document.querySelector('.num-display');
-    if (anchor) anchor.parentNode.insertBefore(panel, anchor.nextSibling);
-
-    renderChannelButtons(to, inviteUrl);
-
-    const msgInsteadBtn = panel.querySelector('.msg-instead-btn');
-    if (msgInsteadBtn) {
-      msgInsteadBtn.style.display = 'none';   // SMS relay removed (F2.3)
-    }
-
-    // China: also offer WeChat QR
-    if (countryCode === 'CN') setTimeout(invShowWeChatQR, 100);
-
-  } catch(e) {
-    console.error('[Invite] Panel error:', e.message);
-    _invShowFallback(to, inviteUrl);
-  }
-}
-
-// (invite functions defined above in showInviteBanner block)
 
 // ── country detection ──────────────────────────────────────
 function detectCountryFromNumber(number) {
@@ -7112,15 +6123,6 @@ function showCountrySelector(number) {
   `;
 
   if (country) {
-    const safeNum = (number || '').replace(/[^+\d]/g, '');
-    const platforms = country.platforms.map(p => {
-      const info = PLATFORM_ICONS[p];
-      return info
-        ? `<button class="platform-btn" style="color:${info.color}"
-             onclick="openPlatformLink('${p}','${safeNum}')"
-             title="Open ${info.name}">${info.icon} ${info.name}</button>`
-        : '';
-    }).join('');
 
     selector.innerHTML = `
       <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:200px">
@@ -7128,10 +6130,6 @@ function showCountrySelector(number) {
         <div>
           <div style="font-size:13px;color:#f0ede8;font-weight:600">
             ${country.name}
-          </div>
-          <div style="font-size:12px;color:var(--ui-text-muted);margin-top:2px">Will notify via:</div>
-          <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">
-            ${platforms}
           </div>
         </div>
       </div>
@@ -7180,8 +6178,6 @@ function openCountryPicker() {
   const rows = Object.entries(COUNTRY_DATA)
     .sort((a, b) => a[1].name.localeCompare(b[1].name))
     .map(([code, c]) => {
-      const icons = c.platforms.slice(0, 2)
-        .map(p => PLATFORM_ICONS[p]?.icon || '').join(' ');
       return `
         <div data-code="${code}"
           style="display:flex;align-items:center;gap:12px;
@@ -7191,7 +6187,6 @@ function openCountryPicker() {
             <div style="font-size:14px;color:#f0ede8">${c.name}</div>
             <div style="font-size:12px;color:var(--ui-text-muted);margin-top:2px">${c.prefix}</div>
           </div>
-          <div style="font-size:16px">${icons}</div>
         </div>`;
     }).join('');
 
@@ -7259,26 +6254,6 @@ function selectCountry(code) {
 
   const number = document.getElementById('inp-dial')?.value || '';
   showCountrySelector(number);
-}
-
-// ── platform deep links ────────────────────────────────────
-function openPlatformLink(platform, number) {
-  const digits = (number || '').replace(/\D/g, '');
-  const clean  = (number || '').replace(/[^+\d]/g, '');
-  switch (platform) {
-    case 'whatsapp':
-      window.open('https://wa.me/' + digits, '_blank');
-      break;
-    case 'telegram':
-      window.open('https://t.me/+' + digits, '_blank');
-      break;
-    case 'rcs':
-    case 'imessage':
-      window.location.href = 'sms:' + clean;
-      break;
-    default:
-      break;
-  }
 }
 
 // ── dialer actions ─────────────────────────────────────────
@@ -7844,10 +6819,6 @@ async function doHangup() {
     _sipSession = null;
   }
 
-  clearTimeout(relayTimeout);
-  relayTimeout = null;
-  relayCallActive = false;
-
   try { peerConnection?.close(); } catch(e) {}
   peerConnection = null;
 
@@ -7949,19 +6920,10 @@ function endCall() {
 
   hideActiveCallOverlay();
   hideIncomingOverlay();
-  window._callPending   = false;
-  window._pendingCallId = null;
   releaseWakeLock();
   stopTimer();
   stopRingtone();
   stopRingback();
-  const waitPanel = document.getElementById('relay-waiting-panel');
-  if (waitPanel) waitPanel.style.display = 'none';
-  const callUi = document.getElementById('call-screen-ui');
-  if (callUi) callUi.style.display = '';
-  const rwSub = document.getElementById('rw-sub');
-  if (rwSub) rwSub.textContent = 'Finding relay in their country';
-  document.getElementById('invite-panel')?.remove();
   document.getElementById('country-selector')?.remove();
   window._selectedCountry = null;
   if (videoStream) { videoStream.getTracks().forEach(t => t.stop()); videoStream = null; }
@@ -7988,7 +6950,6 @@ function endCall() {
   if (peerConnection) { peerConnection.close(); peerConnection = null; }
   if (localStream) { localStream.getTracks().forEach(t=>t.stop()); localStream=null; }
   if (callWith) clearRatchetSession(callWith);
-  relayCallActive = false;
   micStream?.getTracks()?.forEach(t => t.stop());
   micStream = null;
   callId = callWith = callMode = pendingCall = null;
@@ -8585,10 +7546,6 @@ async function testCrypto() {
   return { identity, signature, encrypted };
 }
 
-// ── two-screen flow ────────────────────────────────────────
-function copyRegOCPAddress() {
-  copyOCPAddress();
-}
 
 function showScreen(name) {
   document.getElementById('screen-register').style.display =

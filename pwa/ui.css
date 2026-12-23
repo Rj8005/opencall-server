@@ -494,13 +494,6 @@ img, svg, video, canvas { max-width: 100%; }
   font-family: var(--font-body);
   background: var(--bg-field); border: 1px solid var(--ui-border); border-radius: var(--r-1);
 }
-#screen-register #input-server { font-family: var(--font-mono); font-size: var(--fs-2); }
-.relay-btn { min-height: 48px; font-size: var(--fs-3); border-radius: var(--r-1); }
-.relay-btn-sms {
-  background: var(--ui-accent); color: var(--ui-accent-ink);
-  border: 1px solid var(--ui-accent); font-weight: 700;
-}
-.relay-btn-call { background: var(--ui-surface-2); color: var(--ui-info); border: 1px solid var(--ui-border); }
 .copy-btn {
   min-height: 44px; min-width: 44px; padding: 0 var(--sp-3); cursor: pointer;
   background: transparent; color: var(--ui-info);
