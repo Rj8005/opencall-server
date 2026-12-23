@@ -4743,16 +4743,31 @@ function _newMsgId() { return OcpMsg.randomHex(16); }
 async function _sendEnvelope(toOcp, kind, payload, id) {
   if (!myIdentity) return 'noid';
   if (!ws || ws.readyState !== 1) return 'offline';
-  const env = await OcpMsg.build(myIdentity, { to: toOcp, kind, payload, id });
+  let env;
+  try { env = await OcpMsg.build(myIdentity, { to: toOcp, kind, payload, id }); }
+  catch (e) {
+    const c = e && e.code;
+    return c === 'dir_unreachable' ? 'dirdown' : c === 'too_large' ? 'toolarge' : c === 'voice_too_long' ? 'toolong' : 'error';
+  }
   if (!env) return 'nokey';
   await wsSend(env);
   return 'ok';
 }
 function _afterSend(msgId, result) {
   if (result === 'ok') return;
-  updateOcpStatus(msgId, 'pending');
+  if (result === 'toolarge' || result === 'toolong' || result === 'error') updateOcpStatus(msgId, 'failed');
+  else updateOcpStatus(msgId, 'pending');
   if (result === 'nokey') toast('This contact has not set up secure messaging yet');
   else if (result === 'offline') toast('Not connected — message will not send');
+  else if (result === 'dirdown') toast('Directory unreachable, message not sent');
+  else if (result === 'toolarge') toast('Message is larger than 256 KB and was not sent');
+  else if (result === 'toolong') toast('Voice messages can be at most 60 seconds');
+  else if (result === 'error') toast('Message not sent');
+}
+
+// Tick text per S8: sent ✓ -> delivered ✓✓ -> read ✓✓ (blue).
+function _tickText(st) {
+  return (st === 'delivered' || st === 'read') ? '✓✓' : st === 'pending' ? '⏱' : st === 'queued' ? '⏳' : st === 'failed' ? '✗' : '✓';
 }
 
 
@@ -8945,6 +8960,7 @@ function openOcpChat(peerOcp, peerName) {
 
   document.getElementById('ocpChat').classList.add('open');
   document.getElementById('ocpInput').focus();
+  _flushReadReceipts(peerOcp);        // the thread was unread-while-closed: acknowledge it now
 }
 
 function ocpChatVisible() {
@@ -8968,7 +8984,7 @@ function addOcpBubble(dir, text, msgId, status) {
   const ts  = d.getHours().toString().padStart(2,'0') + ':' +
               d.getMinutes().toString().padStart(2,'0');
   const st  = status || 'sent';
-  const txt = st === 'delivered' ? '✓✓' : st === 'pending' ? '⏱' : '✓';
+  const txt = _tickText(st);
   const tickHtml = dir === 'out'
     ? `<span class="tick st-${st}" id="ocp_tick_${msgId}">${txt}</span>`
     : '';
@@ -8978,12 +8994,16 @@ function addOcpBubble(dir, text, msgId, status) {
   ul.scrollTop = ul.scrollHeight;
 }
 
+const _TICK_RANK = { sending: 0, pending: 0, failed: 0, sent: 1, queued: 1, delivered: 2, read: 3 };
 function updateOcpStatus(msgId, status) {
+  for (const t of ocpThreadsStore) {                     // a late 'sent' must not undo 'delivered'/'read'
+    const m = t.messages.find(m => m.msgId === msgId);
+    if (m && m.dir === 'out' && (_TICK_RANK[m.status] || 0) >= 2 && (_TICK_RANK[status] || 0) < (_TICK_RANK[m.status] || 0)) return;
+  }
   const tick = document.getElementById('ocp_tick_' + msgId);
   if (tick) {
-    const txt = (status === 'delivered' || status === 'read') ? '✓✓' : status === 'pending' ? '⏱' : status === 'queued' ? '⏳' : '✓';
     tick.className   = 'tick st-' + status;
-    tick.textContent = txt;
+    tick.textContent = _tickText(status);
   }
   // Persist into whichever thread owns this msgId (chat may be closed)
   for (const t of ocpThreadsStore) {
@@ -9034,7 +9054,7 @@ async function startVoiceRecord() {
     // use the closure variable `mime` instead.
     const blob = new Blob(_voiceChunks, { type: mime || 'audio/webm' });
     if (blob.size > VOICE_MAX_BYTES + 20000) { toast('Voice note too large — keep it shorter'); return; }
-    const dur  = Math.max(1, Math.round((Date.now() - _voiceStartMs) / 1000));
+    const dur  = Math.min(VOICE_MAX_SEC, Math.max(1, Math.round((Date.now() - _voiceStartMs) / 1000)));
     _onVoiceBlob(blob, dur);
   };
   _voiceRecorder.start(100);
@@ -9085,7 +9105,7 @@ async function _onVoiceBlob(blob, duration, peerOverride) {
 
   if (!ws || ws.readyState !== 1) { updateOcpStatus(msgId, 'pending'); return; }
 
-  _afterSend(msgId, await _sendEnvelope(toOcp, 'voice', { v: 1, mime, dur: duration, a: audioData }, msgId));
+  _afterSend(msgId, await _sendEnvelope(toOcp, 'voice', { v: 1, mime, dur: duration * 1000, d: audioData }, msgId));
 }
 
 
@@ -9103,7 +9123,7 @@ function addVoiceBubble(dir, audioData, mime, duration, msgId, status) {
   const d   = new Date();
   const ts  = d.getHours().toString().padStart(2,'0') + ':' + d.getMinutes().toString().padStart(2,'0');
   const st  = status || 'sent';
-  const txt = st === 'delivered' ? '✓✓' : st === 'pending' ? '⏱' : '✓';
+  const txt = _tickText(st);
   const tickHtml = dir === 'out'
     ? `<span class="tick st-${st}" id="ocp_tick_${msgId}">${txt}</span>`
     : '';
@@ -9120,12 +9140,19 @@ function addVoiceBubble(dir, audioData, mime, duration, msgId, status) {
   const fill    = li.querySelector('.voice-progress-fill');
   const durEl   = li.querySelector('.voice-dur');
 
+  const cantPlay = () => {
+    playBtn.disabled = true; playBtn.innerHTML = '&#9654;';
+    durEl.textContent = "can't play on this browser";
+  };
   playBtn.addEventListener('click', () => {
     if (!audio) {
+      const probe = document.createElement('audio');
+      if (mime && !probe.canPlayType(mime) && !probe.canPlayType(String(mime).split(';')[0])) { cantPlay(); return; }
       // Lazy-create blob URL on first tap to avoid holding many revokable URLs
       const bytes = new Uint8Array(atob(audioData).split('').map(c => c.charCodeAt(0)));
       const url   = URL.createObjectURL(new Blob([bytes], { type: mime || 'audio/webm' }));
       audio = new Audio(url);
+      audio.addEventListener('error', () => cantPlay());
       audio.addEventListener('timeupdate', () => {
         if (!audio.duration) return;
         const pct = audio.currentTime / audio.duration * 100;
@@ -9138,8 +9165,11 @@ function addVoiceBubble(dir, audioData, mime, duration, msgId, status) {
         durEl.textContent = fmtD;
       });
     }
-    if (audio.paused) { audio.play(); playBtn.innerHTML = '&#9646;&#9646;'; }
-    else              { audio.pause(); playBtn.innerHTML = '&#9654;'; }
+    if (audio.paused) {
+      playBtn.innerHTML = '&#9646;&#9646;';
+      const pr = audio.play();
+      if (pr && pr.catch) pr.catch(() => cantPlay());
+    } else { audio.pause(); playBtn.innerHTML = '&#9654;'; }
   });
 
   ul.appendChild(li);
@@ -9178,6 +9208,7 @@ async function _sendSmallFile(file) {
     bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
   }
   const b64 = btoa(bin);
+  const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).map(x => x.toString(16).padStart(2, '0')).join('');
 
   const url = URL.createObjectURL(file);
   _ftBlobUrls.set(msgId, url);
@@ -9189,7 +9220,7 @@ async function _sendSmallFile(file) {
 
   if (!ws || ws.readyState !== 1) { updateOcpStatus(msgId, 'pending'); return; }
 
-  _afterSend(msgId, await _sendEnvelope(toOcp, 'file', { v: 1, name: file.name, mime: file.type, size: file.size, d: b64 }, msgId));
+  _afterSend(msgId, await _sendEnvelope(toOcp, 'file', { v: 1, name: file.name, mime: file.type || 'application/octet-stream', size: file.size, sha256: sha, d: b64 }, msgId));
 }
 
 
@@ -9377,7 +9408,7 @@ function addFileBubble(dir, filename, mime, size, msgId, status, url, isLarge) {
   const d  = new Date();
   const ts = d.getHours().toString().padStart(2,'0') + ':' + d.getMinutes().toString().padStart(2,'0');
   const st   = status || 'sent';
-  const tick = st === 'delivered' ? '✓✓' : st === 'pending' ? '⏱' : '✓';
+  const tick = _tickText(st);
   const tickHtml = dir === 'out'
     ? `<span class="tick st-${st}" id="ocp_tick_${msgId}">${tick}</span>`
     : '';
@@ -9447,12 +9478,13 @@ async function _onIncomingMsg(msg) {
   if (!(await OcpMsg.verify(msg))) { console.warn('[MSG] bad signature — dropped', msg.id); ack(); return; }
 
   const peerOcp = msg.from;
-  const bytes = myIdentity ? await OcpMsg.open(myIdentity, msg.ct) : null;
+  const bytes = myIdentity ? await OcpMsg.open(myIdentity, msg.ct, msg) : null;
   const p = bytes ? OcpMsg.dec(bytes) : null;
-  const ts = (Number(msg.ts) || 0) * 1000 || Date.now();
+  const ts = Number(msg.ts) || Date.now();
 
   if (msg.kind === 'receipt') {                       // client-to-client "read"
-    if (p && Array.isArray(p.ids)) p.ids.forEach(i => { if (typeof i === 'string') updateOcpStatus(i, 'read'); });
+    if (p && typeof p.ref === 'string') updateOcpStatus(p.ref, 'read');                                  // S7
+    else if (p && Array.isArray(p.ids)) p.ids.forEach(i => { if (typeof i === 'string') updateOcpStatus(i, 'read'); });   // pre-v1
     ack();
     return;
   }
@@ -9462,16 +9494,26 @@ async function _onIncomingMsg(msg) {
   if (!t.messages.some(m => m.msgId === msg.id)) {
     const visible = ocpChatVisible() && activeOcpThread?.peerOcp === peerOcp;
     if (!p) {
-      t.messages.push({ dir: 'in', text: '⚠️ unable to decrypt', msgId: msg.id, ts, status: 'received' });
+      t.messages.push({ dir: 'in', text: '⚠️ unable to decrypt', msgId: msg.id, ts, status: 'received', bad: true });
       if (visible) addOcpBubble('in', '⚠️ unable to decrypt', msg.id); else showOcpBadge(peerOcp, 'New message');
     } else if (msg.kind === 'voice') {
-      const mime = String(p.mime || 'audio/webm'), dur = Number(p.dur) || 0;
-      t.messages.push({ dir: 'in', kind: 'voice', audioData: p.a, mime, duration: dur, msgId: msg.id, ts, status: 'received' });
-      if (visible) addVoiceBubble('in', p.a, mime, dur, msg.id); else showOcpBadge(peerOcp, '🎙 Voice message');
+      const mime = String(p.mime || 'audio/webm');
+      const clip = p.d || p.a;                                  // p.a / seconds: pre-v1 senders
+      const dur = (p.d ? Number(p.dur) / 1000 : Number(p.dur)) || 0;
+      t.messages.push({ dir: 'in', kind: 'voice', audioData: clip, mime, duration: dur, msgId: msg.id, ts, status: 'received' });
+      if (visible) addVoiceBubble('in', clip, mime, dur, msg.id); else showOcpBadge(peerOcp, '🎙 Voice message');
     } else if (msg.kind === 'file') {
       const mime = String(p.mime || 'application/octet-stream');
       const bin = atob(p.d || ''); const fb = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) fb[i] = bin.charCodeAt(i);
+      if (p.sha256) {
+        const got = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', fb))).map(x => x.toString(16).padStart(2, '0')).join('');
+        if (got !== String(p.sha256).toLowerCase()) {
+          t.messages.push({ dir: 'in', text: '⚠️ file failed its integrity check', msgId: msg.id, ts, status: 'received', bad: true });
+          if (visible) addOcpBubble('in', '⚠️ file failed its integrity check', msg.id); else showOcpBadge(peerOcp, 'File');
+          saveOcpThreads(); ack(); return;
+        }
+      }
       const url = URL.createObjectURL(new Blob([fb], { type: mime }));
       _ftBlobUrls.set(msg.id, url);
       t.messages.push({ dir: 'in', kind: 'file', fileData: p.d, filename: p.name, mime, size: p.size, msgId: msg.id, ts, status: 'received' });
@@ -9482,7 +9524,7 @@ async function _onIncomingMsg(msg) {
       if (visible) addOcpBubble('in', text, msg.id); else showOcpBadge(peerOcp, text);
     }
     saveOcpThreads();
-    if (visible) _sendReadReceipt(peerOcp, [msg.id]);
+    if (visible) _flushReadReceipts(peerOcp);
   }
   ack();
   // Name the thread by @username once the directory answers
@@ -9492,8 +9534,22 @@ async function _onIncomingMsg(msg) {
 }
 
 // "Read" is a client-to-client msg of kind "receipt".
-async function _sendReadReceipt(peerOcp, ids) {
-  try { await _sendEnvelope(peerOcp, 'receipt', { v: 1, ids, state: 'read' }); } catch (e) {}
+// One receipt per message (S7: {ref, state:"read"}). Called when a chat is visible and when an OLD thread is
+// opened, so everything shown as read is acknowledged exactly once (m.readSent survives reloads).
+async function _flushReadReceipts(peerOcp) {
+  const t = ocpThreadsStore.find(x => x.peerOcp === peerOcp);
+  if (!t) return;
+  let sent = 0;
+  for (const m of t.messages) {
+    if (m.dir !== 'in' || m.readSent || m.bad || !m.msgId || !/^[0-9a-f]{32}$/.test(m.msgId)) continue;
+    if (!ws || ws.readyState !== 1 || sent >= 100) break;
+    m.readSent = true;
+    let r = 'error';
+    try { r = await _sendEnvelope(peerOcp, 'receipt', { v: 1, ref: m.msgId, state: 'read' }); } catch (e) {}
+    if (r !== 'ok') { m.readSent = false; break; }
+    sent++;
+  }
+  if (sent) saveOcpThreads();
 }
 
 
