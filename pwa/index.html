@@ -8353,12 +8353,50 @@ function initSipUA() {
   _sipStartedAt = Date.now();
 }
 
+// Call-state events for the Android shell: window event 'ocp:call-state', detail {state, number, ...}.
+// state: dialing | ringing | connected | ended | failed.
+function _emitCallState(state, detail) {
+  try { window.dispatchEvent(new CustomEvent('ocp:call-state', { detail: Object.assign({ state }, detail) })); } catch (e) {}
+}
+
+// Android entry point (OcpCallWebView.dial): window.ocpDial(number) — fire and forget on its side.
+// Always a paid SIP call to the number; the number is NEVER resolved to an OCP account.
+// Returns a Promise: true once the far end is ringing/connected, false when the call could not be placed.
+window.ocpDial = function ocpDial(number) {
+  return new Promise(resolve => {
+    const e164 = _normalizeE164(number);
+    if (!e164) { _emitCallState('failed', { number: String(number), reason: 'not_e164' }); resolve(false); return; }
+    if (typeof callId !== 'undefined' && callId || _sipSession) { _emitCallState('failed', { number: e164, reason: 'busy' }); resolve(false); return; }
+    const onState = ev => {
+      const s = ev.detail && ev.detail.state;
+      if (s === 'ringing' || s === 'connected') { window.removeEventListener('ocp:call-state', onState); resolve(true); }
+      else if (s === 'failed' || s === 'ended') { window.removeEventListener('ocp:call-state', onState); resolve(false); }
+    };
+    window.addEventListener('ocp:call-state', onState);
+    _callEnding = false;
+    callWith = e164;
+    currentDialedNumber = e164;
+    showCallingScreen(e164);
+    _emitCallState('dialing', { number: e164 });
+    placeSipCall(e164);
+  });
+};
+
+// '+91 (98) 765-43210' -> '+919876543210'; null unless it is a plausible E.164 number (+, 8-15 digits).
+function _normalizeE164(s) {
+  const t = String(s == null ? '' : s).trim();
+  if (!t.startsWith('+')) return null;
+  const d = t.replace(/\D/g, '');
+  return d.length >= 8 && d.length <= 15 ? '+' + d : null;
+}
+
 // ── hangup ─────────────────────────────────────────────────
 // IDT-DIALOUT: dial a PSTN number via JsSIP → Kamailio SBC → IDT carrier
 function placeSipCall(e164) {
   if (!window.JsSIP) {
     console.error('[IDT] JsSIP not loaded — cannot place SIP call');
     toast('SIP library not loaded');
+    _emitCallState('failed', { number: e164, reason: 'sip_library_missing' });
     endCall();
     return;
   }
@@ -8411,6 +8449,7 @@ function placeSipCall(e164) {
       console.log('[IDT] progress — ringing');
       document.getElementById('call-status-detail').textContent = 'Ringing…';
       document.getElementById('call-route-info').textContent    = 'via IDT PSTN';
+      _emitCallState('ringing', { number: e164 });
     });
 
     session.on('confirmed', () => {
@@ -8442,10 +8481,12 @@ function placeSipCall(e164) {
       console.log('[DIAG] startTimer called via IDT-sip-confirmed');
       startTimer();
       _wasConnected = true;
+      _emitCallState('connected', { number: e164 });
     });
 
     session.on('ended', ev => {
       console.log('[IDT] ended — cause:', ev.cause);
+      _emitCallState('ended', { number: e164, cause: ev.cause });
       _sipSession = null;
       const _ra = document.getElementById('remote-audio');
       if (_ra) _ra.srcObject = null;
@@ -8456,6 +8497,7 @@ function placeSipCall(e164) {
 
     session.on('failed', ev => {
       console.error('[IDT] failed — cause:', ev.cause);
+      _emitCallState('failed', { number: e164, reason: ev.cause || 'unknown' });
       _sipSession = null;
       const _ra = document.getElementById('remote-audio');
       if (_ra) _ra.srcObject = null;
@@ -8481,13 +8523,14 @@ function placeSipCall(e164) {
   if (!_loadSipCreds()) {
     console.warn('[IDT] No stored SIP credentials — cannot place a PSTN call');
     toast('Phone calls need an OpenCall number — tap "Get a number" first');
+    _emitCallState('failed', { number: e164, reason: 'no_sip_credentials' });
     endCall();
     return;
   }
   // Check the UA is really connected and registered (not just flagged so) before dialling.
   ensureSipReady(8000).then(ok => {
     if (ok) callOnPersistentUA();
-    else { toast('Could not connect — try again in a moment'); endCall(); }
+    else { toast('Could not connect — try again in a moment'); _emitCallState('failed', { number: e164, reason: 'not_registered' }); endCall(); }
   });
 }
 
