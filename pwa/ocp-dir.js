@@ -1,18 +1,20 @@
 /**
  * ocp-dir.js — client for the ocp-node directory (https://node.opencall.space).
+ * Wire format: docs/ocp-compat-v1.md (Block S).
  *
- * Auth for POSTs (CONTRACT): headers X-OCP (64-hex public key), X-TS (unix s),
- * X-SIG = base64 Ed25519 over "<METHOD>\n<PATH>\n<TS>\n<sha256hex(body)>".
+ * Auth (S10): header  Authorization: OCP-Sig ocp=<ocp>,ts=<ms>,sig=<base64>
+ * sig = Ed25519 over METHOD, path?query, ts and sha256hex(body), joined by LF.
  * Directory reads (GET /dir/u/<name>, GET /dir/k/<ocp>) are public.
  *
- * The message key is ONE X25519 key per account. It is derived from the account
- * key (HKDF-SHA256, info "ocp-msgkey-seed-v1"), so it is restored together with
- * the 12 words and never stored. It is published together with a signature by
- * the account key over "ocp-msgkey-v1|<x25519Hex>|<ocp>|<issuedUnix>".
+ * The message key is ONE X25519 key per account, derived from the account key
+ * (HKDF-SHA256, info "ocp-msgkey-seed-v1"), so it is restored with the 12 words.
+ * It is published as base64 together with msgKeySig (S3) =
+ * base64(Ed25519 by the account key over "msgkey|<ocp>|<base64 msgKeyPub>").
  *
- * Every call degrades gracefully: ocp-node may not be deployed yet, so failures
- * are logged once and reported as null/false — never thrown into the UI.
+ * Every call degrades gracefully: failures are logged once and reported as
+ * null/false — never thrown into the UI.
  */
+
 (function (root) {
   'use strict';
 
@@ -52,10 +54,15 @@
     return b64(await crypto.subtle.sign('Ed25519', key, new TextEncoder().encode(text)));
   }
 
+  // S10 header for any ocp-node request. ts is in milliseconds.
+  async function authHeader(identity, method, pathQuery, body, nowMs) {
+    var ts = String(nowMs == null ? Date.now() : nowMs);
+    var sig = await signText(identity, method + '\n' + pathQuery + '\n' + ts + '\n' + await sha256hex(body || ''));
+    return 'OCP-Sig ocp=' + identity.ocp_address + ',ts=' + ts + ',sig=' + sig;
+  }
+
   async function authed(identity, method, path, bodyObj) {
     var body = bodyObj === undefined ? '' : JSON.stringify(bodyObj);
-    var ts = String(Math.floor(Date.now() / 1000));
-    var sig = await signText(identity, method + '\n' + path + '\n' + ts + '\n' + await sha256hex(body));
     var ctrl = new AbortController();
     var t = setTimeout(function () { ctrl.abort(); }, 6000);
     try {
@@ -63,8 +70,7 @@
         method: method, cache: 'no-store', signal: ctrl.signal,
         headers: {
           'Content-Type': 'application/json',
-          'X-OCP': String(identity.ocp_address).replace(/^ocp:/, ''),
-          'X-TS': ts, 'X-SIG': sig
+          'Authorization': await authHeader(identity, method, path, body)
         },
         body: body || undefined
       });
@@ -116,7 +122,7 @@
   }
   async function lookupKey(ocp) {
     try { return await getJson('/dir/k/' + encodeURIComponent(ocp)); }
-    catch (e) { warnOnce('directory lookup', e); return null; }
+    catch (e) { warnOnce('directory lookup', e); return undefined; }   // undefined = directory unreachable, null = no such record
   }
 
   // POST /dir/claim {username}; 409 is fine when the name is already ours.
@@ -132,14 +138,20 @@
     } catch (e) { warnOnce('/dir/claim', e); return 'error'; }
   }
 
-  // POST /dir/msgkey {x25519, issued, keySig}
+  // S3: msgKeySig = base64(Ed25519 over "msgkey|<ocp>|<base64 msgKeyPub>")
+  async function msgKeySigFor(identity, msgKeyB64) {
+    return signText(identity, 'msgkey|' + identity.ocp_address + '|' + msgKeyB64);
+  }
+
+  // POST /dir/msgkey {msgKey, msgKeySig, updatedAt}  (S9 fields; ocp comes from the auth header)
   async function publishMsgKey(identity) {
     var k = await msgKey(identity);
     if (!k) return false;
     try {
-      var issued = Math.floor(Date.now() / 1000);
-      var keySig = await signText(identity, 'ocp-msgkey-v1|' + k.x25519Hex + '|' + identity.ocp_address + '|' + issued);
-      var res = await authed(identity, 'POST', '/dir/msgkey', { x25519: k.x25519Hex, issued: issued, keySig: keySig });
+      var mk = b64(unhex(k.x25519Hex));
+      var res = await authed(identity, 'POST', '/dir/msgkey', {
+        ocp: identity.ocp_address, msgKey: mk, msgKeySig: await msgKeySigFor(identity, mk), updatedAt: Date.now()
+      });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return true;
     } catch (e) { warnOnce('/dir/msgkey', e); return false; }
@@ -153,19 +165,38 @@
     return r;
   }
 
-  // Checks a directory record's msgKeySig against the account key in its ocp address.
+  function fromB64(s) {
+    var t = String(s).replace(/-/g, '+').replace(/_/g, '/');
+    while (t.length % 4) t += '=';
+    return Uint8Array.from(atob(t), function (ch) { return ch.charCodeAt(0); });
+  }
+
+  // S9: checks that rec.ocp derives from rec.accountPub, then msgKeySig with accountPub.
+  // → { x25519Hex, pub:Uint8Array(32) } or false. A record published in the old format
+  // (msgKey {x25519,issued} / hex) still verifies against the key inside the ocp address.
   async function verifyMsgKeyRecord(rec) {
     try {
-      if (!rec || !rec.msgKey || !rec.msgKeySig || !/^ocp:[0-9a-f]{64}$/i.test(rec.ocp || '')) return false;
-      var m = rec.msgKey;                              // { x25519, issued } or hex string + rec.msgKeyIssued
-      var x = typeof m === 'string' ? m : m.x25519;
-      var issued = typeof m === 'string' ? rec.msgKeyIssued : m.issued;
-      if (!/^[0-9a-f]{64}$/i.test(x || '') || !issued) return false;
-      var pub = await crypto.subtle.importKey('raw', unhex(rec.ocp.slice(4)), { name: 'Ed25519' }, false, ['verify']);
-      var sig = Uint8Array.from(atob(rec.msgKeySig), function (c) { return c.charCodeAt(0); });
-      var ok = await crypto.subtle.verify('Ed25519', pub, sig,
-        new TextEncoder().encode('ocp-msgkey-v1|' + x.toLowerCase() + '|' + rec.ocp + '|' + issued));
-      return ok ? { x25519Hex: x.toLowerCase(), issued: issued } : false;
+      if (!rec || !rec.msgKey || !rec.msgKeySig || !/^ocp:[0-9a-f]{64}$/.test(rec.ocp || '')) return false;
+      var accPub, text, x;
+      if (typeof rec.msgKey === 'string' && rec.accountPub) {
+        accPub = fromB64(rec.accountPub);
+        if (accPub.length !== 32 || 'ocp:' + hex(accPub) !== rec.ocp) return false;     // ocp must derive from accountPub
+        var raw = fromB64(rec.msgKey);
+        if (raw.length !== 32) return false;
+        x = hex(raw);
+        text = 'msgkey|' + rec.ocp + '|' + b64(raw);
+      } else {                                                                              // legacy record
+        var m = rec.msgKey;
+        x = typeof m === 'string' ? m : m.x25519;
+        var issued = typeof m === 'string' ? rec.msgKeyIssued : m.issued;
+        if (!/^[0-9a-f]{64}$/i.test(x || '') || !issued) return false;
+        x = x.toLowerCase();
+        accPub = unhex(rec.ocp.slice(4));
+        text = 'ocp-msgkey-v1|' + x + '|' + rec.ocp + '|' + issued;
+      }
+      var pub = await crypto.subtle.importKey('raw', accPub, { name: 'Ed25519' }, false, ['verify']);
+      var ok = await crypto.subtle.verify('Ed25519', pub, fromB64(rec.msgKeySig), new TextEncoder().encode(text));
+      return ok ? { x25519Hex: x, pub: unhex(x) } : false;
     } catch (e) { return false; }
   }
 
@@ -173,6 +204,6 @@
     lookupUser: lookupUser, lookupKey: lookupKey, claim: claim,
     publishMsgKey: publishMsgKey, publish: publish,
     msgKey: msgKey, verifyMsgKeyRecord: verifyMsgKeyRecord,
-    authed: authed, signText: signText, hex: hex, unhex: unhex, b64: b64
+    authed: authed, authHeader: authHeader, msgKeySigFor: msgKeySigFor, signText: signText, hex: hex, unhex: unhex, b64: b64
   };
 })(typeof self !== 'undefined' ? self : globalThis);

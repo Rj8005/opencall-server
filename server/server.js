@@ -383,6 +383,7 @@ function dropWake(callId) {
 // sig = account key over "msg|<id>|<from>|<to>|<ts>|<kind>|<sha256hex(ct bytes)>".
 // The server never reads ct. Routing: live socket -> gateway -> ocp-node mailbox.
 const MSG_KINDS  = new Set(['text', 'voice', 'file', 'receipt']);
+const MSG_ENV_MAX = 256 * 1024;                // bytes of the whole JSON envelope (S7)
 const MSG_CT_MAX = 256 * 1024;                 // bytes of ciphertext per message
 const msgInflight = new Map();                 // id -> { from, to, exp }: lets msg_ack turn into a receipt
 const gatewayRoutes = new Map();               // ocp -> gateway socket (filled by gw_hello / gw_reach, see gateway section)
@@ -396,11 +397,12 @@ function validateMsg(m) {
   if (typeof m.id !== 'string' || !/^[0-9a-f]{32}$/.test(m.id)) return 'bad_id';
   if (typeof m.from !== 'string' || !/^ocp:[0-9a-f]{64}$/.test(m.from)) return 'bad_from';
   if (typeof m.to !== 'string' || !(/^ocp:[0-9a-f]{64}$/.test(m.to) || /^grp:[A-Za-z0-9_-]{1,64}$/.test(m.to))) return 'bad_to';
-  if (typeof m.ts !== 'number' || !Number.isFinite(m.ts)) return 'bad_ts';
+  if (!Number.isInteger(m.ts) || m.ts < 1e11) return 'bad_ts';             // S1: integer milliseconds since epoch
   if (!MSG_KINDS.has(m.kind)) return 'bad_kind';
   if (typeof m.ct !== 'string' || !m.ct.length || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(m.ct)) return 'bad_ct';
   if (Math.floor(m.ct.length * 3 / 4) > MSG_CT_MAX) return 'too_large';
   if (typeof m.sig !== 'string' || m.sig.length > 200) return 'bad_sig';
+  if (Buffer.byteLength(JSON.stringify(m)) > MSG_ENV_MAX) return 'too_large';   // S7: whole envelope <= 256 KB
   return null;
 }
 

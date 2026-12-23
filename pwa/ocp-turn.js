@@ -3,7 +3,7 @@
  *
  * No TURN credential lives in the source. The page asks
  *   GET https://node.opencall.space/turn-cred
- *   X-OCP: <64-hex public key>   X-TS: <unix seconds>   X-SIG: base64 Ed25519("turn:<ocp>:<ts>")
+ *   Authorization: OCP-Sig ocp=<ocp>,ts=<ms>,sig=<base64>   (S10, built by OcpDir.authHeader)
  * and gets {username, credential, ttl, urls}. The result is cached until 5 min
  * before it expires. If the request fails the call is placed with STUN only —
  * there is deliberately no fallback credential.
@@ -56,15 +56,13 @@
     async function fetchOnce() {
       var identity = await getIdentity();
       if (!identity || !identity.ocp_address || !identity.privateKeyJwk) throw new Error('no identity');
-      var ocp = String(identity.ocp_address).replace(/^ocp:/, '');
-      var ts = String(Math.floor(Date.now() / 1000));
-      var sig = await sign(identity, 'turn:' + identity.ocp_address + ':' + ts);
+      var auth = await root.OcpDir.authHeader(identity, 'GET', '/turn-cred', '');
       var ctrl = new AbortController();
       var t = setTimeout(function () { ctrl.abort(); }, 5000);
       try {
         var res = await fetch(ENDPOINT, {
           method: 'GET', cache: 'no-store', signal: ctrl.signal,
-          headers: { 'X-OCP': ocp, 'X-TS': ts, 'X-SIG': sig }
+          headers: { 'Authorization': auth }
         });
         if (!res.ok) throw new Error('turn-cred HTTP ' + res.status);
         var j = await res.json();

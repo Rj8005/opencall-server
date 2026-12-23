@@ -8443,7 +8443,7 @@ async function _dirSync() {
       const rec = await OcpDir.lookupKey(id.ocp_address);
       if (rec && rec.username) { uname = rec.username; localStorage.setItem('ocp_vault_username', uname); }
     }
-    const key = id.ocp_address + '|' + (uname || '') + '|v1';
+    const key = id.ocp_address + '|' + (uname || '') + '|v2';
     if (localStorage.getItem('ocp_dir_synced') === key) return;
     const r = await OcpDir.publish(id, uname || '');
     if ((r.claimed === 'ok' || !uname) && r.msgKey) localStorage.setItem('ocp_dir_synced', key);
