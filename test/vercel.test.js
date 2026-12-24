@@ -67,3 +67,14 @@ test('L7: 404.html links home and is noindex', () => {
   assert.match(h, /href="\/"/);
   assert.match(h, /noindex/);
 });
+
+test('L8: www.opencall.space redirects permanently to the apex, keeping the path', () => {
+  const r = redirects.find(x => (x.has || []).some(h => h.type === 'host' && h.value === 'www.opencall.space'));
+  assert.ok(r, 'redirect rule exists');
+  assert.strictEqual(r.permanent, true);
+  assert.strictEqual(r.destination, 'https://opencall.space/$1');
+  assert.deepStrictEqual(redirectFor('www.opencall.space', '/privacy'), { status: 308, to: 'https://opencall.space/privacy' });
+  assert.deepStrictEqual(redirectFor('www.opencall.space', '/u/alice'), { status: 308, to: 'https://opencall.space/u/alice' });
+  assert.deepStrictEqual(redirectFor('www.opencall.space', '/'), { status: 308, to: 'https://opencall.space/' });
+  assert.strictEqual(redirectFor('opencall.space', '/privacy'), null);
+});
