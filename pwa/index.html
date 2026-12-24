@@ -33,7 +33,6 @@
 <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="/ocp-debug.js"></script>
 <script src="/ocp-errors.js"></script>
-<script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
 :root {
   --bg-deep: #060a10;
@@ -3443,6 +3442,11 @@ async function _runInternationalFlow(direct) {
     paypalStatus.style.cssText = SUB;
     wrap.appendChild(paypalStatus);
 
+    const cookieNote = document.createElement('p');
+    cookieNote.style.cssText = SUB;
+    cookieNote.textContent = 'Checkout is run by PayPal. Opening it loads PayPal\u2019s script, which may set PayPal cookies.';
+    wrap.appendChild(cookieNote);
+
     const fine = document.createElement('p');
     fine.style.cssText = MUTED;
     fine.textContent = 'Paid in USD. Your balance updates as soon as payment is confirmed.';
@@ -4251,7 +4255,7 @@ async function backupIdentity() {
       a0Body.innerHTML = '';
       a0Err.textContent = '';
       const status = document.createElement('p');
-      status.textContent = 'Signing in with Google…';
+      status.textContent = 'Signing in with Google… This loads Google\u2019s sign-in script, which may set Google cookies.';
       status.style.cssText = 'font-family:"DM Mono",monospace;font-size:13px;color:#c8dff5;margin:0 0 10px;';
       a0Body.appendChild(status);
       const container = document.createElement('div');
@@ -4627,7 +4631,7 @@ async function _restoreIdentityWithGoogle() {
   wrap.appendChild(h);
 
   const status = document.createElement('p');
-  status.textContent = 'Signing in with Google…';
+  status.textContent = 'Signing in with Google… This loads Google\u2019s sign-in script, which may set Google cookies.';
   status.style.cssText = 'font-family:"DM Mono",monospace;font-size:13px;color:#c8dff5;' +
     'text-align:center;margin:0 0 14px;';
   wrap.appendChild(status);

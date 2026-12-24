@@ -60,7 +60,27 @@ function _decodeJwtPayload(jwt) {
  * @param {HTMLElement} [container]
  * @returns {Promise<{idToken: string, email: string}>}
  */
+// Google's script is fetched only when the user asks to sign in (it can set cookies and contacts Google).
+function loadGsi() {
+  return new Promise((resolve, reject) => {
+    if (window.google && window.google.accounts && window.google.accounts.id) { resolve(); return; }
+    let s = document.querySelector('script[data-gsi]');
+    if (!s) {
+      s = document.createElement('script');
+      s.src = 'https://accounts.google.com/gsi/client';
+      s.async = true; s.defer = true; s.dataset.gsi = '1';
+      document.head.appendChild(s);
+    }
+    s.addEventListener('load', () => resolve());
+    s.addEventListener('error', () => { s.remove(); reject(new Error('Google sign-in is unavailable — check your connection and try again.')); });
+  });
+}
+
 export function signInWithGoogle(container) {
+  return loadGsi().then(() => _signInWithGoogle(container));
+}
+
+function _signInWithGoogle(container) {
   return new Promise((resolve, reject) => {
     if (!window.google || !window.google.accounts || !window.google.accounts.id) {
       reject(new Error('Google sign-in is unavailable — check your connection and try again.'));
