@@ -31,6 +31,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="/ocp-debug.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
 :root {
@@ -1520,6 +1521,7 @@ function urlBase64ToUint8Array(b64) {
 
 // ── On-screen debug panel helpers ─────────────────────────
 function debugLog(type, msg, data) {
+  if (!window.OCP_DEBUG) return;
   const el = document.getElementById('debug-log');
   if (!el) return;
   const colors = { relay:'#1d9e75', webrtc:'#f5a623', server:'#c8dff5', error:'#ff6b6b', ice:'#888' };
@@ -3961,7 +3963,6 @@ async function _runInternationalFlow(direct) {
     let data;
     try {
       data = await did.getBillingHistory(ctx.identity, ctx.identity.ocp_address);
-      console.log('[WALLET DEBUG] raw /billing/history response:', JSON.stringify(data)); // TEMP — remove before commit
     } catch (e) {
       status.remove();
       addRetryClose(wrap, ovl, errMsg(e, 'Could not load your wallet.'), () => { unmount(ovl); showWalletStep(ctx); });
@@ -5732,7 +5733,7 @@ const RTC_CFG = {
     { urls: 'turn:node.opencall.space:3478', username: 'ocp', credential: 'opencall2026' }
   ]
 };
-console.log('[WRTC] RTC_CFG iceServers:', JSON.stringify(RTC_CFG.iceServers),
+console.log('[WRTC] RTC_CFG ice entries:', RTC_CFG.iceServers.length,
   '| turn entries:', RTC_CFG.iceServers.filter(s => s.urls.startsWith('turn:')).length,
   '| has credential:', RTC_CFG.iceServers.some(s => s.credential));
 
@@ -5932,7 +5933,7 @@ function doLogout() {
 
 // ── message handler ────────────────────────────────────────
 async function onMessage(msg) {
-  console.log('[SERVER] ← Received:', msg.type, JSON.stringify(msg).slice(0, 300));
+  console.log('[SERVER] ← Received:', msg.type);
   switch(msg.type) {
 
     case 'registered':
@@ -6146,7 +6147,7 @@ async function onMessage(msg) {
         if (pc) { pc.close(); pc = null; }
         pc = new RTCPeerConnection(RTC_CFG);
         LOG.webrtc('PeerConnection created', { iceServers: RTC_CFG.iceServers.length });
-        console.log('[WRTC] sdp_offer/pc iceServers:', JSON.stringify(RTC_CFG.iceServers));
+        console.log('[WRTC] sdp_offer/pc ice entries:', RTC_CFG.iceServers.length);
 
         pc.onicecandidate = async e => {
           if (e.candidate) {
@@ -6377,7 +6378,7 @@ async function onMessage(msg) {
       // Create peer connection
       if (peerConnection) { peerConnection.close(); peerConnection = null; }
       peerConnection = new RTCPeerConnection(RTC_CFG);
-      console.log('[WRTC] relay_connected peerConnection iceServers:', JSON.stringify(peerConnection.getConfiguration().iceServers));
+      console.log('[WRTC] relay_connected ice entries:', peerConnection.getConfiguration().iceServers.length);
 
       // ICE candidates → server → relay B
       peerConnection.onicecandidate = (e) => {
@@ -8762,7 +8763,7 @@ async function initWebRTC(isCaller) {
   console.log('[DIAG] role=' + (isCaller ? 'caller' : 'callee') + ' isVideoCall=' + isVideoCall + ' audioTracks=' + localStream.getAudioTracks().length + ' videoTracks=' + localStream.getVideoTracks().length);
 
   pc = new RTCPeerConnection(RTC_CFG);
-  console.log('[WRTC] initWebRTC iceServers:', JSON.stringify(RTC_CFG.iceServers));
+  console.log('[WRTC] initWebRTC ice entries:', RTC_CFG.iceServers.length);
 
   // Add ALL captured tracks (audio + video when isVideoCall).
   localStream.getTracks().forEach(t => {

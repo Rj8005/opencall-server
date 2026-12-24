@@ -16,3 +16,11 @@ handles.json
 push_subs.json
 registry.json
 server/rates.json
+
+# secrets and signing material
+.env*
+*.pem
+*.key
+*.jks
+keystore.properties
+local.properties

@@ -1,5 +1,5 @@
-const CACHE = 'ocp-v52';
-const ASSETS = ['/lib/jssip.min.js', '/lib/ocp-crypto.js', '/manifest.json', '/ocp-identity.js', '/ocp-account.js', '/ocp-did.js', '/ocp-vault.js', '/ocp-billing.js', '/ocp-kyc.js', '/ocp-route.js', '/ocp-ux.js', '/embed.js', '/ui.css'];
+const CACHE = 'ocp-v53';
+const ASSETS = ['/lib/jssip.min.js', '/lib/ocp-crypto.js', '/manifest.json', '/ocp-identity.js', '/ocp-account.js', '/ocp-did.js', '/ocp-vault.js', '/ocp-billing.js', '/ocp-kyc.js', '/ocp-route.js', '/ocp-ux.js', '/ocp-debug.js', '/embed.js', '/ui.css'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)));
