@@ -1,4 +1,4 @@
-const CACHE = 'ocp-v54';
+const CACHE = 'ocp-v55';
 const ASSETS = ['/lib/jssip.min.js', '/lib/ocp-crypto.js', '/manifest.json', '/ocp-identity.js', '/ocp-account.js', '/ocp-did.js', '/ocp-vault.js', '/ocp-billing.js', '/ocp-kyc.js', '/ocp-route.js', '/ocp-ux.js', '/ocp-debug.js', '/ocp-errors.js', '/embed.js', '/ui.css'];
 
 self.addEventListener('install', e => {

@@ -77,6 +77,10 @@ strong { color: #fff; }
 }
 
 .callout.ok { border-left-color: var(--green); }
+.callout.warn { border-left-color: var(--warn); }
+code { font-size: 13px; }
+input, textarea { background: rgba(3,7,13,.85); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; }
+button { background: var(--green); color: #03161b; border: 0; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; }
 
 .callout p:first-child { margin-top: 0; }
 .callout p:last-child  { margin-bottom: 0; }

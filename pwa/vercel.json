@@ -10,6 +10,11 @@
       ],
       "destination": "https://opencall.space/$1",
       "permanent": true
+    },
+    {
+      "source": "/refunds",
+      "destination": "/refund",
+      "permanent": true
     }
   ],
   "rewrites": [
@@ -38,12 +43,24 @@
       "destination": "/privacy.html"
     },
     {
-      "source": "/refunds",
-      "destination": "/refunds.html"
-    },
-    {
       "source": "/aup",
       "destination": "/aup.html"
+    },
+    {
+      "source": "/download",
+      "destination": "/download.html"
+    },
+    {
+      "source": "/support",
+      "destination": "/support.html"
+    },
+    {
+      "source": "/emergency",
+      "destination": "/emergency.html"
+    },
+    {
+      "source": "/refund",
+      "destination": "/refunds.html"
     }
   ],
   "headers": [
@@ -90,6 +107,19 @@
         {
           "key": "Content-Security-Policy",
           "value": "frame-ancestors *"
+        }
+      ]
+    },
+    {
+      "source": "/app/version.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "Content-Type",
+          "value": "application/json; charset=utf-8"
         }
       ]
     }

@@ -42,7 +42,7 @@ function redirectFor(host, p) {
     const h = (r.has || []).find(x => x.type === 'host');
     if (h && h.value !== host) continue;
     const m = toRe(r.source.replace('/(.*)', '/:rest*')).exec(p);
-    if (m) return { status: r.permanent ? 308 : 307, to: r.destination.replace('$1', m.groups.rest || '').replace(':rest*', m.groups.rest || '') };
+    if (m && m.groups) return { status: r.permanent ? 308 : 307, to: r.destination.replace('$1', m.groups.rest || '').replace(':rest*', m.groups.rest || '') };
   }
   return null;
 }
@@ -77,4 +77,24 @@ test('L8: www.opencall.space redirects permanently to the apex, keeping the path
   assert.deepStrictEqual(redirectFor('www.opencall.space', '/u/alice'), { status: 308, to: 'https://opencall.space/u/alice' });
   assert.deepStrictEqual(redirectFor('www.opencall.space', '/'), { status: 308, to: 'https://opencall.space/' });
   assert.strictEqual(redirectFor('opencall.space', '/privacy'), null);
+});
+
+test('L15: public pages resolve, /refunds redirects to /refund, version.json is no-store', () => {
+  for (const p of ['/download', '/support', '/emergency', '/refund', '/privacy', '/terms', '/app/version.json', '/404.html'])
+    assert.ok(resolves(p), p);
+  assert.strictEqual(rewrite('/refund'), '/refunds.html');
+  const r = redirects.find(x => x.source === '/refunds');
+  assert.ok(r && r.permanent && r.destination === '/refund');
+  const hdr = cfg.headers.find(x => x.source === '/app/version.json');
+  assert.ok(hdr && hdr.headers.some(k => k.key === 'Cache-Control' && k.value === 'no-store'));
+  const v = JSON.parse(fs.readFileSync(path.join(root, 'app', 'version.json'), 'utf8'));
+  assert.deepStrictEqual(v, { versionCode: 1, versionName: '1.0.0', url: '', sha256: '' });
+});
+test('L15: sitemap lists exactly the public pages and robots keeps /u/ out', () => {
+  const sm = fs.readFileSync(path.join(root, 'sitemap.xml'), 'utf8');
+  const locs = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1].replace('https://opencall.space', '') || '/');
+  assert.deepStrictEqual(locs, ['/', '/download', '/privacy', '/terms', '/refund', '/support', '/emergency']);
+  for (const p of locs) assert.ok(resolves(p), p);
+  const rb = fs.readFileSync(path.join(root, 'robots.txt'), 'utf8');
+  assert.match(rb, /Disallow: \/u\//); assert.match(rb, /Sitemap: https:\/\/opencall\.space\/sitemap\.xml/);
 });
