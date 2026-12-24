@@ -117,6 +117,13 @@ input[type=text]:focus-visible, input[type=tel]:focus-visible, .handle-inp:focus
   min-height: 44px;
 }
 
+/* Every screen, touch devices: 44px minimum hit area for buttons, links used as buttons and fields. */
+@media (pointer: coarse) {
+  button, [role="button"], select, summary { min-height: 44px; }
+  button:not(.key):not(.cbtn):not([class*="hdr-"]) { min-width: 44px; }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { min-height: 44px; }
+}
+
 /* ── Utilities ──────────────────────────────────────────── */
 .sr-only {
   position: absolute !important;

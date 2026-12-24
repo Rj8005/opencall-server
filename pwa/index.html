@@ -67,7 +67,7 @@ body {
   font-family: 'Syne', -apple-system, sans-serif;
   background: var(--bg-deep);
   color: var(--text-primary);
-  min-height: 100vh;
+  min-height: 100vh; min-height: 100dvh;
   overflow-x: hidden;
   position: relative;
 }
@@ -127,7 +127,7 @@ body::after {
   max-width: 400px;
   margin: 0 auto;
   padding: 0 16px 80px;
-  min-height: 100vh;
+  min-height: 100vh; min-height: 100dvh;
 }
 
 /* ── Header ── */
@@ -1407,7 +1407,7 @@ if (APP_EMBED) {
       <div class="chat-num">Messages</div>
       <div class="chat-country">OCP &middot; plaintext for now</div>
     </div>
-    <button id="ocpNewChat" title="New chat"
+    <button id="ocpNewChat" title="New chat" aria-label="New chat"
       style="background:none;border:none;color:var(--green);font-size:24px;
              line-height:1;cursor:pointer;padding:0 4px;flex-shrink:0">+</button>
   </div>
@@ -1431,10 +1431,10 @@ if (APP_EMBED) {
   </ul>
   <div class="composer">
     <input type="file" id="ocpFileInput" aria-label="Attach a file" style="display:none" accept="*/*">
-    <button id="ocpAttach" class="attach-btn" title="Attach file" type="button">📎</button>
+    <button id="ocpAttach" class="attach-btn" title="Attach file" aria-label="Attach file" type="button">📎</button>
     <textarea id="ocpInput" class="field" placeholder="Message…" aria-label="Message" rows="1"></textarea>
     <span id="ocpRecStatus" class="rec-indicator" aria-live="polite"></span>
-    <button id="ocpMic" class="mic-btn" title="Hold to record voice note" type="button">🎙</button>
+    <button id="ocpMic" class="mic-btn" title="Hold to record voice note" aria-label="Hold to record voice note" type="button">🎙</button>
     <button id="ocpSend" class="send" title="Send">&#8593;</button>
   </div>
 </section>
@@ -7888,7 +7888,7 @@ function openCountryPicker() {
       <div style="font-size:15px;color:#f0ede8;font-weight:600;flex:1">
         Select Country
       </div>
-      <button id="cp-close"
+      <button id="cp-close" type="button" aria-label="Close"
         style="background:none;border:none;color:var(--ui-text-muted);
                font-size:20px;cursor:pointer">✕</button>
     </div>

@@ -27,6 +27,8 @@ body {
 main { max-width: 760px; margin: 0 auto; }
 
 a { color: var(--blue); }
+a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+body { min-height: 100dvh; padding-left: max(20px, env(safe-area-inset-left)); padding-right: max(20px, env(safe-area-inset-right)); padding-bottom: max(96px, env(safe-area-inset-bottom)); }
 
 header { margin-bottom: 36px; }
 
