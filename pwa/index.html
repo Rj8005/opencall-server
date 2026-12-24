@@ -6224,7 +6224,7 @@ async function onMessage(msg) {
           LOG.webrtc('Microphone acquired, tracks added to PeerConnection');
         } catch(e) {
           LOG.err('Microphone access denied', { error: e.message });
-          toast('Microphone access denied');
+          toast(OcpUx.humanError({ name: e && e.name }));
           break;
         }
 
@@ -8180,7 +8180,7 @@ async function doAnswer() {
       const _ra = document.getElementById('remote-audio');
       if (_ra) _ra.srcObject = null;
       _recordPstnCall(_callerE164, 'incoming');
-      toast('Call failed (' + (ev.cause || 'unknown') + ')');
+      toast(OcpUx.humanError({ sip: ev.message && ev.message.status_code, cause: ev.cause }));
       endCall();
       setConnectionStatus('online');
     });
@@ -8750,11 +8750,11 @@ async function initWebRTC(isCaller) {
         isVideoCall = false;
         console.warn('[WRTC] video getUserMedia failed, fell back to audio:', e.message);
       } catch {
-        toast('Microphone access denied');
+        toast(OcpUx.humanError({ name: 'NotAllowedError' }));
         doHangup(); return;
       }
     } else {
-      toast('Microphone access denied');
+      toast(OcpUx.humanError({ name: 'NotAllowedError' }));
       doHangup(); return;
     }
   }
@@ -9751,6 +9751,7 @@ async function _finishProfileOnDevice(identity, username, opts) {
   await saveIdentity(identity);
   _clearAccountState();
   localStorage.setItem('ocp_backed_up', 'true');
+  try { sessionStorage.setItem('ocp_flash', (opts && opts.flash) || 'Signed in'); } catch (e) {}
   if (opts && opts.enrolled) {
     localStorage.setItem('ocp_vault_enrolled', '1');
     if (username) localStorage.setItem('ocp_vault_username', username);
@@ -9816,7 +9817,7 @@ function _onboardingCreate() {
         console.error('[PROFILE] create failed:', e && e.code);
         return stepFailed(e, username);
       }
-      await _finishProfileOnDevice(identity, username, { enrolled: true });
+      await _finishProfileOnDevice(identity, username, { enrolled: true, flash: 'Profile created. Welcome to OpenCall.' });
     });
     _onbButton(wrap, 'Back to my words', _ONB.LINK, () => {
       const shell2 = _onbShell('Your 12 words');
@@ -10965,7 +10966,7 @@ async function startVoiceRecord() {
   if (_voiceRecorder) return;
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); }
-  catch { toast('Microphone access denied'); return; }
+  catch (e) { toast(OcpUx.humanError({ name: e && e.name || 'NotAllowedError' })); return; }
 
   _voiceChunks  = [];
   _voiceStartMs = Date.now();
@@ -11832,6 +11833,21 @@ loadThreadsStore();
 
   window._ffOnDial();
 })();
+
+// One-shot success message that survives the reload after create profile / sign in.
+(function () {
+  let f = null;
+  try { f = sessionStorage.getItem('ocp_flash'); sessionStorage.removeItem('ocp_flash'); } catch (e) {}
+  if (f) setTimeout(() => toast(f, 4500), 900);
+})();
+
+// Network lost / back: say so, and show "Reconnecting…" on an active call.
+window.addEventListener('offline', () => {
+  toast(OcpUx.humanError({ code: 'offline' }), 5000);
+  const d = document.getElementById('call-status-detail');
+  if (d && (typeof _sipSession !== 'undefined' && _sipSession || typeof callId !== 'undefined' && callId)) d.textContent = 'Reconnecting…';
+});
+window.addEventListener('online', () => toast('Back online', 2500));
 </script>
 </body>
 </html>
