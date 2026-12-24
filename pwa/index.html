@@ -1459,6 +1459,7 @@ if (APP_EMBED) {
 <!-- IDT-DIALOUT: JsSIP WebRTC SIP client (vendored, built from jssip@3.13.8) -->
 <script src="/lib/jssip.min.js"></script>
 <script src="/ocp-route.js"></script>
+<script src="/ocp-ux.js"></script>
 
 <script>
 // ── Service worker + push bootstrap ───────────────────────
@@ -7970,6 +7971,7 @@ function doDelete() {
 async function doCall() {
   _callEnding = false;
   const to = document.getElementById('inp-dial').value.trim();
+  if (OcpUx.isEmergencyNumber(to)) { showDialHint(OcpUx.EMERGENCY_MSG, true); toast(OcpUx.EMERGENCY_MSG); return; }
   if (!to || to === '+') {
     showDialHint('Enter a number to call', true);
     return;
@@ -8375,6 +8377,7 @@ function _emitCallState(state, detail) {
 // Returns a Promise: true once the far end is ringing/connected, false when the call could not be placed.
 window.ocpDial = function ocpDial(number) {
   return new Promise(resolve => {
+    if (OcpUx.isEmergencyNumber(number)) { toast(OcpUx.EMERGENCY_MSG); _emitCallState('failed', { number: String(number), reason: 'emergency_number' }); resolve(false); return; }
     const e164 = _normalizeE164(number);
     if (!e164) { _emitCallState('failed', { number: String(number), reason: 'not_e164' }); resolve(false); return; }
     if (typeof callId !== 'undefined' && callId || _sipSession) { _emitCallState('failed', { number: e164, reason: 'busy' }); resolve(false); return; }
@@ -8399,6 +8402,13 @@ function _normalizeE164(s) { return OcpRoute.normalizeE164(s); }
 // ── hangup ─────────────────────────────────────────────────
 // IDT-DIALOUT: dial a PSTN number via JsSIP → Kamailio SBC → IDT carrier
 function placeSipCall(e164) {
+  // Last gate before any SIP INVITE: emergency numbers are never dialled from OpenCall.
+  if (OcpUx.isEmergencyNumber(e164)) {
+    toast(OcpUx.EMERGENCY_MSG);
+    _emitCallState('failed', { number: e164, reason: 'emergency_number' });
+    endCall();
+    return;
+  }
   if (!window.JsSIP) {
     console.error('[IDT] JsSIP not loaded — cannot place SIP call');
     toast('SIP library not loaded');
@@ -8508,7 +8518,7 @@ function placeSipCall(e164) {
       const _ra = document.getElementById('remote-audio');
       if (_ra) _ra.srcObject = null;
       if (_wasConnected) _recordPstnCall(e164, 'outgoing');
-      toast('Call failed (' + (ev.cause || 'unknown') + ')');
+      toast(OcpUx.humanError({ sip: ev.message && ev.message.status_code, cause: ev.cause }, { number: e164 }));
       endCall();
       setConnectionStatus('online');
     });
