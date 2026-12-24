@@ -1,0 +1,20 @@
+User-agent: *
+Allow: /
+Allow: /download
+Allow: /privacy
+Allow: /terms
+Allow: /refund
+Allow: /support
+Allow: /emergency
+Disallow: /u/
+Disallow: /answer
+Disallow: /relay
+Disallow: /api/
+Disallow: /resolve
+Disallow: /relay-log
+Disallow: /turn-cred
+Disallow: /wake
+Disallow: /push/
+Disallow: /dir/
+
+Sitemap: https://opencall.space/sitemap.xml
