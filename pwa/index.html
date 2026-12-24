@@ -4391,7 +4391,7 @@ async function backupIdentity() {
       cell.style.cssText = 'background:rgba(200,245,90,.06);border:1px solid rgba(200,245,90,.18);' +
         'border-radius:8px;padding:8px 10px;display:flex;align-items:center;gap:5px;';
       cell.innerHTML = `<span style="color:var(--ui-text-muted);font-size:12px;font-family:'DM Mono',monospace;min-width:18px">${i+1}.</span>` +
-        `<strong style="color:#c8f55a;font-family:'DM Mono',monospace;font-size:13px">${w}</strong>`;
+        `<strong style="color:#c8f55a;font-family:'DM Mono',monospace;font-size:13px">${escHtml(w)}</strong>`;
       grid.appendChild(cell);
     });
     secA.appendChild(grid);
@@ -6863,14 +6863,14 @@ function showRelayChoicePanel(cId, countryLabel) {
   panel.id = 'relay-choice-panel';
   panel.innerHTML = `
     <div class="relay-choice-title">Relay found in</div>
-    <div class="relay-choice-country">${countryLabel}</div>
+    <div class="relay-choice-country">${escHtml(countryLabel)}</div>
     <div class="relay-choice-sub">How would you like to reach them?</div>
     <div class="relay-choice-btns">
-      <button class="relay-btn" onclick="useRelayCall('${cId}')">
+      <button class="relay-btn" onclick="useRelayCall('${escHtml(cId)}')">
         <span class="relay-btn-icon">📞</span>
         <span>Call them</span>
       </button>
-      <button class="relay-btn primary" onclick="useRelaySMS('${cId}')">
+      <button class="relay-btn primary" onclick="useRelaySMS('${escHtml(cId)}')">
         <span class="relay-btn-icon">💬</span>
         <span>Send SMS invite</span>
       </button>
@@ -6921,8 +6921,8 @@ function showUSSDWaitingUI(callee, country) {
   panel.innerHTML = `
     <div style="background:#1a1a1a;border:1px solid #333;border-radius:12px;padding:16px;margin:12px 0;">
       <div style="font-size:13px;color:var(--ui-text-muted);margin-bottom:8px;">USSD alert sent</div>
-      <div style="font-size:15px;color:#fff;">${callee}</div>
-      <div style="font-size:12px;color:#c8f55a;margin-top:4px;">${country} — their phone screen shows a menu</div>
+      <div style="font-size:15px;color:#fff;">${escHtml(callee)}</div>
+      <div style="font-size:12px;color:#c8f55a;margin-top:4px;">${escHtml(country)} — their phone screen shows a menu</div>
       <div style="font-size:12px;color:var(--ui-text-muted);margin-top:8px;">They press 1 to accept → call connects instantly</div>
     </div>
   `;
@@ -7473,8 +7473,8 @@ function showWaiting(e164, channel) {
   panel.innerHTML = `
     <div class="waiting-state">
       <div class="pulse-ring"></div>
-      <div class="waiting-text">Invite sent via ${cfg.label}</div>
-      <div class="waiting-sub">Waiting for ${e164} to join OpenCall…</div>
+      <div class="waiting-text">Invite sent via ${escHtml(cfg.label)}</div>
+      <div class="waiting-sub">Waiting for ${escHtml(e164)} to join OpenCall…</div>
       <button class="inv-auto-btn" onclick="showInvitePanel()" style="margin-top:8px">
         Try another way
       </button>
@@ -7704,7 +7704,7 @@ async function showInviteBanner(to) {
     panel.innerHTML = `
       <div class="invite-header">
         <span class="red-dot">●</span>
-        <span>${to} is not on OpenCall yet</span>
+        <span>${escHtml(to)} is not on OpenCall yet</span>
       </div>
       <div class="invite-sub">Choose how to send them the join link:</div>
       <div class="invite-link-row">
@@ -7990,7 +7990,7 @@ function doDelete() {
 }
 async function doCall() {
   _callEnding = false;
-  const to = document.getElementById('inp-dial').value.trim();
+  const to = OcpUx.cleanDial(document.getElementById('inp-dial').value);
   if (OcpUx.isEmergencyNumber(to)) { showDialHint(OcpUx.EMERGENCY_MSG, true); toast(OcpUx.EMERGENCY_MSG); return; }
   if (!to || to === '+') {
     showDialHint('Enter a number to call', true);
@@ -8013,8 +8013,8 @@ async function doCall() {
     showDialHint('Add country code: +91, +1, +44...', true);
     return;
   }
-  if (to.length < 8) {
-    showDialHint('Number too short', true);
+  if (!OcpUx.isE164(to)) {
+    showDialHint(to.replace(/\D/g, '').length < 8 ? 'Number too short' : 'Use + and 8 to 15 digits only', true);
     return;
   }
   // IDT-DIALOUT STEP 1: is this number on OCP? → free direct call
@@ -9466,11 +9466,7 @@ function _recordPstnCall(number, direction) {
   saveContact({ ocp: null, name: number, number, direction, durationSec: timerSecs });
 }
 // The one HTML escaper: safe for text and quoted attribute values, accepts non-strings.
-function escHtml(s) {
-  return String(s == null ? '' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
+function escHtml(s) { return OcpUx.escapeHtml(s); }
 const _CI = (d, w) => '<svg width="' + w + '" height="' + w + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + d + '</svg>';
 const _CI_PHONE = _CI('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>', 20);
 const _CI_VIDEO = _CI('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>', 20);
@@ -9635,13 +9631,7 @@ const _COMMON_PASSWORDS = new Set((
   'opencall123 opencall1234 openchannel'
 ).split(/\s+/));
 
-function _passwordProblem(pw, username) {
-  if (pw.length < 10) return 'Use at least 10 characters.';
-  const low = pw.toLowerCase();
-  if (_COMMON_PASSWORDS.has(low)) return 'That password is too common. Pick something less guessable.';
-  if (username && low === String(username).toLowerCase()) return 'Your password cannot be your username.';
-  return '';
-}
+function _passwordProblem(pw, username) { return OcpUx.passwordProblem(pw, username, _COMMON_PASSWORDS); }
 
 function _strengthHint(pw) {
   if (!pw) return '';
@@ -9706,7 +9696,7 @@ function _usernameStep(shell, title, subtitle, onNext, onBack) {
     const name = normalizeUsernameLocal(input.value);
     state.name = name;
     if (!name) return set(false, '');
-    if (!/^[a-z0-9_]{3,20}$/.test(name)) return set(false, '3–20 characters: letters, numbers, underscore.');
+    { const _up = OcpUx.usernameProblem(name); if (_up) return set(false, _up); }
     set(false, 'Checking…', true);
     const mine = ++seq;
     timer = setTimeout(async () => {
@@ -9863,7 +9853,8 @@ function _onboardingSignIn() {
         : 'Wrong username or password.';
     }
   });
-  _onbButton(wrap, 'Forgot password', _ONB.BTN2, () => _forgotPassword());
+  _onbText(wrap, 'Forgot your password? Your 12 words can restore this profile. Without both, the account cannot be recovered.', 'font-family:"DM Mono",monospace;font-size:12px;color:#8aabb8;margin:10px 0 6px;');
+  _onbButton(wrap, 'Forgot password?', _ONB.BTN2, () => _forgotPassword());
   _onbButton(wrap, 'Other ways', _ONB.BTN2, () => _otherWays());
   _onbButton(wrap, 'Back', _ONB.LINK, () => _showOnboardingGate());
   setTimeout(() => u.focus(), 50);
@@ -9901,7 +9892,7 @@ function _identityFromBackupFile() {
 // new password through /vault/reset-challenge + /vault/reset.
 function _forgotPassword() {
   const shell = _onbShell('Reset your password',
-    'Enter your username, then restore your profile with your 12 words or a backup file.');
+    'Enter your username, then restore your profile with your 12 words or a backup file. Your 12 words are the recovery key: with them you can set a new password. If you have lost both your password and your 12 words, the account cannot be recovered. We cannot reset it for you.');
   const { wrap } = shell;
   const u = _onbInput(wrap, 'username', 'text', { autocomplete: 'username' });
   const err = _onbText(wrap, '', _ONB.ERR);
@@ -10834,7 +10825,7 @@ function renderOcpThreadList() {
     const li = document.createElement('li');
     li.className = 'ocp-thread-item';
     li.innerHTML = `
-      <div class="ocp-thread-avatar">${initial}</div>
+      <div class="ocp-thread-avatar">${escHtml(initial)}</div>
       <div class="ocp-thread-body">
         <div class="ocp-thread-name">${escHtml(t.peerName || t.peerOcp?.slice(0, 20) || '?')}</div>
         <div class="ocp-thread-preview">${escHtml((preview || '').slice(0, 60))}</div>

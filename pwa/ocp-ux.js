@@ -73,7 +73,33 @@
     return MSG.unknown;
   }
 
+  // ── L12: validators and escaping ─────────────────────────
+  // Strict E.164: a plus sign, then 8 to 15 digits, nothing else.
+  function isE164(s) { return /^\+[0-9]{8,15}$/.test(String(s == null ? '' : s)); }
+  // A pasted number may carry spaces, dashes, dots or brackets; handles and codes (no leading +) are left alone.
+  function cleanDial(s) {
+    var t = String(s == null ? '' : s).trim();
+    return t.charAt(0) === '+' ? t.replace(/[\s\-().]/g, '') : t;
+  }
+  // Same rule as the sign-up form: 3 to 20 of a-z 0-9 _.
+  function usernameProblem(name) {
+    return /^[a-z0-9_]{3,20}$/.test(String(name == null ? '' : name)) ? '' : '3\u201320 characters: letters, numbers, underscore.';
+  }
+  // Same rule as the sign-up form: 10+ characters, not a common password, not the username.
+  function passwordProblem(pw, username, common) {
+    pw = String(pw == null ? '' : pw);
+    if (pw.length < 10) return 'Use at least 10 characters.';
+    var low = pw.toLowerCase();
+    if (common && common.has && common.has(low)) return 'That password is too common. Pick something less guessable.';
+    if (username && low === String(username).toLowerCase()) return 'Your password cannot be your username.';
+    return '';
+  }
+  function escapeHtml(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
   var api = {
+    isE164: isE164, cleanDial: cleanDial, usernameProblem: usernameProblem, passwordProblem: passwordProblem, escapeHtml: escapeHtml,
     EMERGENCY: EMERGENCY, EMERGENCY_MSG: EMERGENCY_MSG, isEmergencyNumber: isEmergencyNumber,
     isUsNumber: isUsNumber, humanError: humanError, MSG: MSG
   };
