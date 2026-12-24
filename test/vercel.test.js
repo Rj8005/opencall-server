@@ -98,3 +98,19 @@ test('L15: sitemap lists exactly the public pages and robots keeps /u/ out', () 
   const rb = fs.readFileSync(path.join(root, 'robots.txt'), 'utf8');
   assert.match(rb, /Disallow: \/u\//); assert.match(rb, /Sitemap: https:\/\/opencall\.space\/sitemap\.xml/);
 });
+
+test('L5: an enforced CSP exists, is origin-limited, and allows what the app loads', () => {
+  const g = cfg.headers.find(x => x.source === '/((?!u/).*)');
+  const csp = (g.headers.find(k => k.key === 'Content-Security-Policy') || {}).value;
+  assert.ok(csp, 'enforced header present');
+  const d = n => (csp.split(';').map(s => s.trim()).find(s => s.startsWith(n + ' ')) || '');
+  assert.doesNotMatch(csp, /\shttp:|\*\s|script-src[^;]*\*[^.]|data:[^;]*script/);
+  assert.match(d('script-src'), /'self'/);
+  assert.match(d('connect-src'), /https:\/\/signal\.opencall\.space/);   // L13 beacon and signalling
+  assert.match(d('connect-src'), /wss:\/\/signal\.opencall\.space/);
+  assert.match(d('connect-src'), /wss:\/\/sbc\.opencall\.space:4443/);    // SIP
+  assert.match(d('script-src'), /accounts\.google\.com/);                  // lazy Google sign-in
+  assert.match(d('script-src'), /www\.paypal\.com/);                       // lazy PayPal
+  assert.match(d('frame-ancestors'), /'none'/);
+  assert.match(d('object-src'), /'none'/);
+});
