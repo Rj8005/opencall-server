@@ -5340,6 +5340,7 @@ let callId        = null;
 let callWith      = null;
 let callMode      = null;       // "direct" | "relay"
 let pendingCall   = null;
+let _unexpectedSdpOfferCount = 0; // count-only log of sdp_offer messages ignored by handleOffer's call-state gate
 let isMuted       = false;
 let isSpeaker     = false;
 let isVideo          = false;
@@ -8873,6 +8874,21 @@ async function flushIce(conn) {
 }
 
 async function handleOffer(sdp, from) {
+  // Security gate: only create a PeerConnection / call getUserMedia if this
+  // tab has a user-answered incoming call, or an outgoing call already in
+  // progress to that peer. callId/callWith/callMode are set synchronously
+  // by doAnswer() (incoming, including guest /u/<name> calls) and by the
+  // 'ringing' handler (outgoing), both before any sdp_offer can arrive.
+  // A re-offer on an already-established call (pc already set — video
+  // toggle, ICE restart) is unaffected by this gate.
+  if (!pc) {
+    const expected = !!callId && !!callWith && callMode === 'direct' && (!from || from === callWith);
+    if (!expected) {
+      _unexpectedSdpOfferCount = (_unexpectedSdpOfferCount || 0) + 1;
+      console.warn('[WRTC] ignoring sdp_offer — no answered/active call for this peer', { from, callMode, hasCallId: !!callId });
+      return;
+    }
+  }
   // If the remote offer contains a video m-line, ensure our camera is captured.
   if (sdp.includes('m=video') && !isVideoCall) {
     isVideoCall = true;
