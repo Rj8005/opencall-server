@@ -1236,6 +1236,17 @@ async function handle(ws, msg) {
         // Direct path: route by phone number (registry) or OCP address (ocpRegistry)
         const senderMeta = metadata.get(ws);
         const from       = senderMeta?.ocpAddress || senderMeta?.number || null;
+        // DROPLET: only forward if callLog has a pending/active call for this
+        // (from,to) pair — set by the 'call' handler (direct/OCP-to-OCP) or
+        // by calllink.js (guest /u/<name> calls, where from is 'link:<id>').
+        // Without this, an unproven socket could trigger getUserMedia on an
+        // arbitrary target that never placed or answered a call.
+        const hasCallState = from && msg.to && [...callLog.values()].some(c =>
+          (c.from === from && c.to === msg.to) || (c.from === msg.to && c.to === from));
+        if (!hasCallState) {
+          log('!', 'sdp_offer dropped — no call state for this pair');
+          return;
+        }
         const targetWs   = msg.to ? (registry.get(msg.to) || ocpRegistry.get(msg.to)) : null;
         if (targetWs?.readyState === 1) {
           targetWs.send(JSON.stringify({ type: 'sdp_offer', from, sdp: msg.sdp }));
