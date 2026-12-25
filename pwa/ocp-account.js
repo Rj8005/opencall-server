@@ -155,6 +155,11 @@ const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function sipKey(identity) {
   const material = await crypto.subtle.importKey(
     'raw', fromHex(identity.privateKeyHex), 'HKDF', false, ['deriveKey']);
+  // Empty salt is safe here: HKDF's salt matters when the input key material
+  // is low-entropy or reused across unrelated contexts. identity.privateKeyHex
+  // is already a full-entropy, per-account secret, and the 'ocp-sip-v1' info
+  // string domain-separates this derivation from any other use of that key
+  // (RFC 5869 §3.1: a salt is "optional... not a secret", not a requirement).
   return crypto.subtle.deriveKey(
     { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: new TextEncoder().encode('ocp-sip-v1') },
     material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);

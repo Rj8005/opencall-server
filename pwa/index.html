@@ -7129,52 +7129,6 @@ function invCopyLink() {
   });
 }
 
-async function invSendAuto(channel) {
-  const btnId    = channel === 'textbelt' ? 'inv-tbelt-btn' : 'inv-waapi-btn';
-  const btn      = document.getElementById(btnId);
-  const resultEl = document.getElementById('inv-auto-result');
-  // Button stays disabled for the lifetime of this attempt — no retry loop.
-  if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
-  if (resultEl) { resultEl.className = 'inv-send-result'; resultEl.textContent = ''; }
-
-  const wsUrl   = (document.getElementById('input-server')?.value || localStorage.getItem('server_url') || 'wss://signal.opencall.space').trim();
-  const baseUrl = wsUrl.replace(/^wss:\/\//, 'https://').replace(/^ws:\/\//, 'http://');
-
-  const ctrl  = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 10000);
-  try {
-    const res = await fetch(baseUrl + '/invite/send', {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal:  ctrl.signal,
-      body:    JSON.stringify({
-        channel,
-        phone:    window._invPhone,
-        url:      window._invLink,
-        from_ocp: myIdentity?.ocp_address || null
-      })
-    });
-    clearTimeout(timer);
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      if (resultEl) {
-        resultEl.className   = 'inv-send-result ok';
-        resultEl.textContent = '✓ ' + (data.message || (channel === 'textbelt' ? 'SMS sent' : 'Sent via API'));
-      }
-    } else {
-      if (resultEl) { resultEl.className = 'inv-send-result err'; resultEl.textContent = '✗ Failed, try manually'; }
-      // button stays disabled — caller should use manual deep-link buttons instead
-    }
-  } catch(e) {
-    clearTimeout(timer);
-    if (resultEl) {
-      resultEl.className   = 'inv-send-result err';
-      resultEl.textContent = 'Server unavailable — use the buttons above to send manually';
-    }
-    // button stays disabled — no retry
-  }
-}
-
 function invToggleEmail() {
   const el = document.getElementById('inv-expand');
   if (!el) return;
@@ -7533,95 +7487,6 @@ async function sendMissedCall(e164, inviteURL) {
 }
 
 
-async function sendViaTextBelt(e164, inviteURL) {
-  const btn = document.getElementById('textbelt-btn');
-  const statusEl = document.getElementById('textbelt-status');
-  if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Sending SMS...'; }
-
-  const phone = e164 || window._invPhone;
-  const url = inviteURL || window.currentInviteURL || window._invLink;
-
-  try {
-    const resp = await fetch(OCPApiBase + '/reach/sms', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        to: phone,
-        inviteURL: url,
-        fromName: myName || 'Someone'
-      }),
-      signal: AbortSignal.timeout(20000)
-    });
-
-    const data = await resp.json();
-
-    if (data.success) {
-      const methodLabel = {
-        'email_to_sms': '✓ SMS sent via carrier gateway',
-        'textbelt':     '✓ SMS sent via TextBelt',
-        'fast2sms':     '✓ SMS sent via Fast2SMS',
-      }[data.method] || '✓ SMS sent';
-
-      if (btn) {
-        btn.innerHTML = methodLabel;
-        btn.style.background = 'rgba(191,255,0,0.15)';
-        btn.style.borderColor = '#BFFF00';
-      }
-      if (statusEl) {
-        statusEl.textContent = 'Delivered to ' + phone;
-        statusEl.style.color = '#BFFF00';
-      }
-      showWaiting(phone, 'sms');
-    } else {
-      if (btn) {
-        btn.innerHTML = '✗ SMS unavailable — use buttons above';
-        btn.disabled = false;
-      }
-      if (statusEl) {
-        statusEl.textContent = data.error || 'Failed';
-        statusEl.style.color = '#ff6b6b';
-      }
-    }
-  } catch(err) {
-    if (btn) { btn.innerHTML = '✗ Failed — use buttons above'; btn.disabled = false; }
-    if (statusEl) { statusEl.innerHTML = '<small style="color:var(--ui-text-muted)">' + escHtml(err.message) + '</small>'; }
-  }
-}
-
-async function sendViaFast2SMS(e164, inviteURL) {
-  const btn = document.getElementById('fast2sms-btn');
-  const statusEl = document.getElementById('fast2sms-status');
-  if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Sending India SMS...'; }
-
-  const phone = e164 || window._invPhone;
-  const url = inviteURL || window.currentInviteURL || window._invLink;
-
-  try {
-    const resp = await fetch(OCPApiBase + '/reach/fast2sms', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to: phone, inviteURL: url }),
-      signal: AbortSignal.timeout(15000)
-    });
-    const data = await resp.json();
-    if (data.success) {
-      if (btn) { btn.innerHTML = '✓ India SMS sent!'; btn.style.borderColor = '#BFFF00'; }
-      if (statusEl) { statusEl.textContent = 'SMS sent to ' + phone; statusEl.style.color = '#BFFF00'; }
-      showWaiting(phone, 'sms');
-    } else {
-      const errMsg = data.error?.message || JSON.stringify(data.error) || 'Failed';
-      if (btn) { btn.innerHTML = '✗ ' + escHtml(errMsg.substring(0,40)); btn.disabled = false; }
-      if (statusEl) {
-        const num = (phone||'').replace('+','');
-        const msg = encodeURIComponent('Call me free on OpenCall: ' + url);
-        statusEl.innerHTML = 'Use <a href="https://wa.me/' + encodeURIComponent(num) +
-          '?text=' + msg + '" target="_blank" style="color:#25D366">WhatsApp instead →</a>';
-      }
-    }
-  } catch(err) {
-    if (btn) { btn.innerHTML = '✗ Failed — use WhatsApp'; btn.disabled = false; }
-  }
-}
 
 // FIX 1 — Invite token: never returns undefined; generates local hash on 404
 async function getInviteURL(myOCPAddress) {
@@ -7699,30 +7564,6 @@ async function showInviteBanner(to) {
         <span class="muted">· Best options for this region:</span>
       </div>
       <div id="channel-grid"></div>
-      ${detectCountry(to) === 'IN' ? `
-        <div class="auto-send-row" style="margin-top:4px">
-          <button id="fast2sms-btn"
-            style="padding:12px;border-radius:var(--r);
-                   border:1px solid rgba(200,245,90,0.3);
-                   background:rgba(200,245,90,0.08);
-                   color:var(--accent);font-family:var(--mono);
-                   font-size:12px;cursor:pointer;width:100%;
-                   display:flex;align-items:center;
-                   justify-content:center;gap:8px"
-            onclick="sendViaFast2SMS(window._invPhone, window.currentInviteURL)">
-            🇮🇳 Send India SMS (Fast2SMS free trial)
-          </button>
-          <div id="fast2sms-status" style="font-size:12px;text-align:center;padding:4px 0;min-height:18px"></div>
-        </div>
-      ` : ''}
-      <div class="auto-send-row">
-        <div class="divider">or send automatically</div>
-        <button id="textbelt-btn"
-          onclick="sendViaTextBelt(window._invPhone, window.currentInviteURL)">
-          📨 Send SMS automatically (free)
-        </button>
-        <div id="textbelt-status"></div>
-      </div>
       <button class="relay-btn relay-btn-sms msg-instead-btn"
               style="margin-top:8px;font-size:12px">
         💬 Message instead (SMS relay)
