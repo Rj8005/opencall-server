@@ -7031,7 +7031,24 @@ function nativeShare(link) {
   }
 }
 
-function showQRCode(link) {
+// Renders a QR code for `text` locally via the vendored qrcode-generator
+// (pwa/lib/qr.js) — no third-party QR image service ever sees the content.
+async function _makeQrCanvas(text, px, fg, bg) {
+  const { encode } = await import('./lib/qr.js');
+  const m = encode(text);
+  const n = m.length, scale = Math.max(1, Math.floor(px / (n + 8))), quiet = 4;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = (n + quiet * 2) * scale;
+  cv.style.cssText = 'width:' + px + 'px;height:' + px + 'px;image-rendering:pixelated;border-radius:8px;';
+  cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'QR code');
+  const g = cv.getContext('2d');
+  g.fillStyle = bg || '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = fg || '#000';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (m[y][x]) g.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
+  return cv;
+}
+
+async function showQRCode(link) {
   if (!link) return;
 
   let box = document.getElementById('ocp-qr-box');
@@ -7043,11 +7060,12 @@ function showQRCode(link) {
   }
   box.innerHTML = '';
 
-  const img = document.createElement('img');
-  img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=' + encodeURIComponent(link);
-  img.alt = 'Scan to join';
-  img.style.cssText = 'width:260px;height:260px;border-radius:12px;background:#fff;padding:10px;';
-  box.appendChild(img);
+  try {
+    const cv = await _makeQrCanvas(link, 260);
+    cv.style.padding = '10px';
+    cv.style.background = '#fff';
+    box.appendChild(cv);
+  } catch (e) { /* QR encoder unavailable — the link is still shareable, just not as a QR */ }
 
   const caption = document.createElement('div');
   caption.textContent = 'Point your camera to join';
@@ -7231,31 +7249,17 @@ function invShowWeChatQR() {
       </div>
     </div>
   `;
-  if (typeof QRCode === 'undefined') {
-    const s  = document.createElement('script');
-    s.src    = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
-    s.onload = _invRenderQR;
-    s.onerror = _invRenderQR;
-    document.head.appendChild(s);
-  } else {
-    _invRenderQR();
-  }
+  _invRenderQR();
 }
 
-function _invRenderQR() {
+async function _invRenderQR() {
   const node = document.getElementById('inv-qr-node');
   if (!node) return;
   const link = window._invLink || 'https://opencall.net/join';
-  if (typeof QRCode !== 'undefined') {
-    new QRCode(node, { text: link, width: 168, height: 168,
-      colorDark: '#c8f55a', colorLight: '#0a0a0a' });
-  } else {
-    const img = document.createElement('img');
-    img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=168x168&data=' +
-              encodeURIComponent(link) + '&color=c8f55a&bgcolor=0a0a0a';
-    img.width = 168; img.height = 168; img.alt = 'QR code';
-    node.appendChild(img);
-  }
+  try {
+    const cv = await _makeQrCanvas(link, 168, '#c8f55a', '#0a0a0a');
+    node.appendChild(cv);
+  } catch (e) { /* QR encoder unavailable — nothing to scan, link is still shown elsewhere */ }
 }
 
 // ── Channel engine — zero-setup worldwide invite system ───
