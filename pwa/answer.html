@@ -832,9 +832,9 @@ function _appendAiLine(speaker, text, ts) {
   const el = document.createElement('div');
   el.className = 'ai-line';
   const hhmm = new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  el.innerHTML = '<span class="ai-spk">' + speaker + '</span>'
-    + ' <span style="color:var(--text-muted);font-size:9px">' + hhmm + '</span><br>'
-    + text;
+  const spk = document.createElement('span'); spk.className = 'ai-spk'; spk.textContent = speaker;
+  const tm = document.createElement('span'); tm.style.cssText = 'color:var(--text-muted);font-size:9px'; tm.textContent = hhmm;
+  el.appendChild(spk); el.appendChild(document.createTextNode(' ')); el.appendChild(tm); el.appendChild(document.createElement('br')); el.appendChild(document.createTextNode(String(text == null ? '' : text)));
   box.appendChild(el);
   box.scrollTop = box.scrollHeight;
   if (!aiPanelVisible) {

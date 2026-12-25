@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "description": "OpenCall Signal Server — WebSocket signaling for peer-to-peer calls",
   "scripts": {
-    "start": "node server/server.js"
+    "start": "node server/server.js",
+    "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {
     "ws": "^8.17.0",
