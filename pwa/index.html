@@ -10432,9 +10432,13 @@ function initFlow() {
     // initSignalServer(). Fall back to any previously-cached name/number
     // (e.g. from an earlier load that did pass them) so a param-less reload
     // still shows a usable dialer instead of a blank one.
-    const appQP     = new URLSearchParams(window.location.search);
-    const appName   = appQP.get('name')   || localStorage.getItem('user_name')   || '';
-    const appNumber = appQP.get('number') || localStorage.getItem('user_number') || '';
+    const appQP       = new URLSearchParams(window.location.search);
+    const appName     = appQP.get('name') || localStorage.getItem('user_name') || '';
+    const appNumberQP = appQP.get('number');
+    // Validate against the same E.164 helper used for dialing (OcpUx.isE164)
+    // before trusting a number passed in from the URL; an invalid one is
+    // ignored silently, falling back to any previously cached value.
+    const appNumber = (appNumberQP && OcpUx.isE164(appNumberQP)) ? appNumberQP : (localStorage.getItem('user_number') || '');
     if (appName)   localStorage.setItem('user_name',   appName);
     if (appNumber) localStorage.setItem('user_number', appNumber);
     localStorage.setItem('claimed', 'true');
