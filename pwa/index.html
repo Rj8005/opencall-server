@@ -2173,6 +2173,8 @@ function _setIntlCardOwned(info) {
     meta.style.display = '';
     meta.textContent = 'Balance ' + info.balanceFormatted;
   }
+  // G4: an owned number is something at stake — nudge toward backup.
+  if (typeof _maybeShowBackupNudge === 'function') _maybeShowBackupNudge('owns-number');
 }
 
 function _resetIntlCard() {
@@ -2309,6 +2311,8 @@ function _setHeaderBalanceChip(balancePaise) {
   if (APP_EMBED || balancePaise == null) { chip.style.display = 'none'; return; }
   amt.textContent = fmtUsd(balancePaise);
   chip.style.display = 'inline-flex';
+  // G4: a balance above zero is something at stake — nudge toward backup.
+  if (balancePaise > 0 && typeof _maybeShowBackupNudge === 'function') _maybeShowBackupNudge('has-balance');
 }
 
 let _intlCardChecked = false;
@@ -3233,6 +3237,43 @@ async function _runInternationalFlow(direct) {
     mount(ovl);
   }
 
+  // G4: hard backup gate, inline — reached only from the "Buy this number"
+  // click, only when ocp_backed_up isn't already true. Both paths set it
+  // on success, so either resumes straight into the purchase.
+  function showBackupRequiredStep(ctx) {
+    const { ovl, wrap } = makeOvl();
+    addHeader(wrap, ovl, 'Back up first');
+
+    const p = document.createElement('p');
+    p.style.cssText = SUB;
+    p.textContent = 'Back up your identity before buying a number, so you can still reach it — ' +
+      'and keep the number — if you ever lose this device.';
+    wrap.appendChild(p);
+
+    const createBtn = document.createElement('button');
+    createBtn.textContent = 'Create a free account';
+    createBtn.style.cssText = BTN_PRI;
+    createBtn.onclick = async () => {
+      const ok = await openSignInSheet('Create a free account to protect your number purchase');
+      if (ok) { unmount(ovl); showConfirmStep(ctx); }
+    };
+    wrap.appendChild(createBtn);
+
+    const wordsBtn = document.createElement('button');
+    wordsBtn.textContent = 'Back up with 12 words or Google';
+    wordsBtn.style.cssText = BTN_SEC;
+    wordsBtn.onclick = () => { unmount(ovl); backupIdentity(); };
+    wrap.appendChild(wordsBtn);
+
+    const backBtn = document.createElement('button');
+    backBtn.textContent = 'Back';
+    backBtn.style.cssText = BTN_SEC;
+    backBtn.onclick = () => { unmount(ovl); showConfirmStep(ctx); };
+    wrap.appendChild(backBtn);
+
+    mount(ovl);
+  }
+
   // ── Step 4: confirm price and buy ───────────────────────
   async function showConfirmStep(ctx) {
     const { ovl, wrap } = makeOvl();
@@ -3348,7 +3389,14 @@ async function _runInternationalFlow(direct) {
     } else {
       buyBtn.textContent = 'Buy this number';
       buyBtn.style.cssText = BTN_PRI;
-      buyBtn.onclick = () => { unmount(ovl); showPurchasingStep(ctx); };
+      // G4: a hard, inline gate — a purchased number is useless if the
+      // identity that owns it is lost, so backup is required (not just
+      // nudged) before the purchase goes through.
+      buyBtn.onclick = () => {
+        unmount(ovl);
+        if (localStorage.getItem('ocp_backed_up') === 'true') showPurchasingStep(ctx);
+        else showBackupRequiredStep(ctx);
+      };
       wrap.appendChild(buyBtn);
       const fine = document.createElement('p');
       fine.style.cssText = MUTED;
@@ -8458,10 +8506,15 @@ async function doHangup() {
   endCall();
   setConnectionStatus('online');
 }
-// ── Post-call backup nudge ─────────────────────────────────
-function _maybeShowBackupNudge() {
+// ── Post-call / at-stake backup nudge ───────────────────────
+// G4: non-blocking, dismissible, never a modal. Fires after the first
+// successful call (the original trigger — pass nothing) or as soon as
+// anything is at stake: an owned number (_setIntlCardOwned) or a balance
+// above zero (_setHeaderBalanceChip) — pass either reason string. Shown
+// at most once per session either way.
+function _maybeShowBackupNudge(reason) {
   if (_backupNudgeShown) return;
-  if (!_iceWasConnected)  return;
+  if (!reason && !_iceWasConnected) return;
   if (localStorage.getItem('ocp_backed_up') === 'true') return;
   _backupNudgeShown = true;
   setTimeout(_showBackupBanner, 400);   // let the dialer screen settle first
