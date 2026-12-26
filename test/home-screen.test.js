@@ -156,3 +156,38 @@ test('H3: a signed-in user gets the existing call-link panel', async () => {
 test('H3: the signed-in panel prefers the account username over an earlier guest link handle', () => {
   assert.match(extractFunction('openCallLink'), /localStorage\.getItem\('ocp_vault_username'\) \|\| data\.username/);
 });
+
+// ── H4 ──────────────────────────────────────────────────────
+function ocpSandbox() {
+  const calls = [], lookups = [];
+  const s = sandbox(['_parseOcpTarget', '_homeOcpMsg', 'homeShowOcp', 'homeCallOcp'], {
+    ws: { readyState: 1, _ocpRegistered: true },
+    myIdentity: { ocp_address: 'ocp:' + 'ab'.repeat(32) },
+    callWithOcp: ocp => calls.push(ocp),
+    _resolveAndAct: (raw, action) => lookups.push([raw, action])
+  });
+  const dial = v => { s.el('home-ocp-input').value = v; s.run('homeCallOcp()'); };
+  return Object.assign(s, { calls, lookups, dial, msg: () => s.el('home-ocp-msg').textContent });
+}
+
+test('H4: an ocp: address and an @handle start the existing free call', () => {
+  const s = ocpSandbox();
+  s.dial('  OCP:' + 'CD'.repeat(32) + ' ');
+  s.dial('@Alice');
+  assert.deepStrictEqual(s.calls, ['ocp:' + 'cd'.repeat(32)]);
+  assert.deepStrictEqual(s.lookups, [['@alice', 'call']]);
+});
+
+test('H4: invalid input shows an inline message and sends nothing', () => {
+  const s = ocpSandbox();
+  for (const bad of ['', 'alice', '@ab', 'ocp:123', '+919876543210', '112']) {
+    s.dial(bad);
+    assert.match(s.msg(), /ocp: address or an @handle/, bad);
+  }
+  s.dial('ocp:' + 'ab'.repeat(32));
+  assert.match(s.msg(), /your own/);
+  s.box.ws._ocpRegistered = false;
+  s.dial('@alice');
+  assert.match(s.msg(), /Still connecting/);
+  assert.strictEqual(s.calls.length + s.lookups.length, 0);
+});

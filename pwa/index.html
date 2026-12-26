@@ -1065,10 +1065,17 @@ if (APP_EMBED) {
         <span>Share it so people can call you from a browser.</span>
       </button>
       <div id="home-link-panel" class="home-panel" role="status" aria-live="polite" hidden></div>
-      <button type="button" class="home-card" id="home-card-ocp">
+      <button type="button" class="home-card" id="home-card-ocp" onclick="homeShowOcp()">
         <strong>Call an OpenCall ID</strong>
         <span>Free call to an ocp: address or @handle.</span>
       </button>
+      <div id="home-ocp-panel" class="home-panel" hidden>
+        <label class="sr-only" for="home-ocp-input">ocp: address or @handle</label>
+        <input type="text" id="home-ocp-input" class="handle-inp" placeholder="@handle or ocp:…" autocomplete="off" autocapitalize="none" spellcheck="false"
+               onkeydown="if(event.key==='Enter'){event.preventDefault();homeCallOcp()}">
+        <button type="button" class="handle-btn" onclick="homeCallOcp()">Call</button>
+        <p id="home-ocp-msg" role="alert"></p>
+      </div>
       <p class="home-trust">Private by default · Free between OpenCall users</p>
     </section>
     <input type="tel" id="inp-dial" class="sr-only" inputmode="tel" autocomplete="off" aria-label="Number to call" aria-describedby="dial-hint">
@@ -6919,6 +6926,7 @@ async function onMessage(msg) {
       const st = document.getElementById('add-handle-status');
       if (st) st.textContent = '';
       toast('No one found with that handle/code');
+      _homeOcpMsg('No one found with that handle.');
       break;
     }
 
@@ -10600,6 +10608,39 @@ async function homeCreateLink() {
     _onbText(panel, 'Could not create your link. Check your connection and try again.', _ONB.ERR);
   }
   panel.busy = false;
+}
+
+// ── home: call an OpenCall ID ───────────────────────────────
+function _parseOcpTarget(raw) {
+  const s = String(raw || '').trim();
+  if (/^ocp:[0-9a-f]{64}$/i.test(s)) return { ocp: s.toLowerCase() };
+  if (/^@[a-z0-9_]{3,20}$/i.test(s)) return { handle: s.toLowerCase() };
+  return null;
+}
+
+function _homeOcpMsg(text) {
+  const el = document.getElementById('home-ocp-msg');
+  if (el) el.textContent = text;
+}
+
+function homeShowOcp() {
+  const panel = document.getElementById('home-ocp-panel');
+  if (panel) panel.hidden = false;
+  document.getElementById('home-ocp-input')?.focus();
+}
+
+function homeCallOcp() {
+  const target = _parseOcpTarget(document.getElementById('home-ocp-input')?.value);
+  if (!target) return _homeOcpMsg('Enter an ocp: address or an @handle.');
+  if (!ws || ws.readyState !== 1 || !ws._ocpRegistered) return _homeOcpMsg('Still connecting. Try again in a moment.');
+  if (target.ocp) {
+    if (myIdentity && target.ocp === myIdentity.ocp_address) return _homeOcpMsg("That's your own account.");
+    _homeOcpMsg('');
+    callWithOcp(target.ocp, '', false);
+  } else {
+    _homeOcpMsg('Looking up ' + target.handle + '…');
+    _resolveAndAct(target.handle, 'call');
+  }
 }
 
 // Cancel leaves the home screen exactly as it was; success goes to the dialer.
