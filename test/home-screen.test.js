@@ -237,3 +237,44 @@ test('H7: the home markup and styles load nothing — no images, links, fonts or
     assert.doesNotMatch(extractFunction(fn), /fetch|wsSend|WebSocket|sendBeacon|analytics|Image\(/i, fn);
   }
 });
+
+// ── H8: startup end to end, real initFlow ───────────────────
+function boot(opts) {
+  opts = opts || {};
+  const sockets = [], overlays = [];
+  const s = sandbox(['_isGuest', '_hasActed', 'showHome', 'hideHome', 'initFlow'], Object.assign({
+    URLSearchParams, URL,
+    window: { location: { search: opts.search || '' } },
+    history: { replaceState() {} },
+    OcpUx: { isE164: () => true },
+    loadContacts() {}, renderContacts() {}, show() {}, updateHeaderInfo() {}, initSipUA() {},
+    initSignalServer: () => sockets.push('legacy'),
+    _startGuestOrSignedInSession: () => sockets.push('session'),
+    openSignInSheet: () => overlays.push('signin'),
+    _showOnboardingGate: () => overlays.push('gate'),
+    _onbShell: () => overlays.push('shell')
+  }, { storage: opts.storage, APP_EMBED: !!opts.app }));
+  s.run('initFlow()');
+  return Object.assign(s, { sockets, overlays });
+}
+
+test('H8: first open shows the cards, with no overlay and no request of its own', () => {
+  const s = boot();
+  assert.ok(homeOn(s));
+  assert.deepStrictEqual(s.overlays, []);
+  // Only the G1 presence session, as before; fetch and WebSocket throw if the home screen touches them.
+  assert.deepStrictEqual(s.sockets, ['session']);
+});
+
+test('H8: after a first action a reload goes to the dialer', () => {
+  assert.ok(!homeOn(boot({ storage: { ocp_first_action: '1' } })));
+});
+
+test('H8: signed-in users (vault or legacy) see no home screen', () => {
+  assert.ok(!homeOn(boot({ storage: { ocp_vault_enrolled: '1', ocp_vault_username: 'alice' } })));
+  assert.ok(!homeOn(boot({ storage: { claimed: 'true', user_name: 'Bob', user_number: '+15551234567' } })));
+});
+
+test('H8: app=1 shows no home screen', () => {
+  assert.ok(!homeOn(boot({ app: true, search: '?app=1&number=%2B15551234567' })));
+});
