@@ -86,6 +86,11 @@ for (const [card, open] of [['dialer', 'homePhone()'], ['link', "_enterSub('link
   });
 }
 
+test('H16: entering a screen keeps the header, and so the arrow, on screen', () => {
+  assert.match(extractFunction('_enterSub'), /window\.scrollTo\?\.\(0, 0\)/);
+  assert.match(extractFunction('homePhone'), /focus\(\{ preventScroll: true \}\)/);
+});
+
 test('H16: popstate returns home, and the next back leaves the site', async () => {
   const a = app();
   await a.run('showHome(); homePhone()');

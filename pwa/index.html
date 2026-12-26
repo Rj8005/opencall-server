@@ -879,7 +879,13 @@ input::placeholder { color: var(--text-muted); }
 #screen-dialer.home-on #status-pill { display:none !important; }
 #home-signin { display:none; }
 #screen-dialer.home-on:not(.signed-in) #home-signin { display:inline-block; }
-#home-screen h1 { font-family:var(--font-brand); font-size:var(--fs-6); line-height:1.2; margin:var(--sp-6) 0 var(--sp-5); text-align:center; color:var(--ui-text); }
+/* The band is left clear for the 3D handset. Every block of text has its own
+   backing, so contrast never depends on what a frame draws behind it. */
+#home-band { height:clamp(150px, 24vh, 210px); }
+#screen-dialer.home-on .app-header { background:rgba(6,10,16,.8); border-radius:var(--r-2); padding-left:var(--sp-2); padding-right:var(--sp-2); }
+#home-screen h1 { font-family:var(--font-brand); font-size:var(--fs-6); line-height:1.2; margin:0 0 var(--sp-3); padding:var(--sp-2); text-align:center; color:var(--ui-text);
+  background:rgba(6,10,16,.68); border-radius:var(--r-2); }
+.home-body { background:rgba(6,10,16,.82); border-radius:var(--r-3); margin:0 calc(-1 * var(--sp-2)); padding:var(--sp-2); }
 .home-card { display:block; width:100%; text-align:left; min-height:72px; margin:0 0 var(--sp-3); padding:var(--sp-4);
   background:var(--ui-surface); border:1px solid var(--ui-border); border-radius:var(--r-2); color:var(--ui-text); cursor:pointer; font-family:var(--font-body); }
 .home-card strong { display:block; font-size:var(--fs-4); }
@@ -889,7 +895,8 @@ input::placeholder { color: var(--text-muted); }
   background:none; border:1px solid var(--ui-border); border-radius:var(--r-1); color:var(--ui-text); cursor:pointer; }
 .nav-back[hidden] { display:none; }
 #onb-gate .nav-back { position:absolute; top:calc(12px + var(--safe-top)); left:12px; }
-#screen-dialer.home-on.home-sub #home-screen > :not(.home-view),
+#screen-dialer.home-on.home-sub #home-screen > :not(.home-body),
+#screen-dialer.home-on.home-sub .home-body > :not(.home-view),
 #screen-dialer.home-on.home-sub #home-signin { display:none; }
 .home-view[hidden] { display:none; }
 .home-view h2 { font-family:var(--font-brand); font-size:var(--fs-4); margin:var(--sp-5) 0 var(--sp-4); color:var(--ui-text); }
@@ -897,7 +904,7 @@ input::placeholder { color: var(--text-muted); }
 .home-panel p { margin:0 0 var(--sp-2); font-size:var(--fs-2); word-break:break-word; }
 /* Android app: a slim pill, deliberately unlike the cards */
 .app-chip { display:flex; align-items:center; gap:var(--sp-2); min-height:52px; box-sizing:border-box; margin:0 0 var(--sp-3);
-  padding:6px 6px 6px 14px; border:1px solid var(--ui-accent); border-radius:999px; background:var(--ui-bg); font-family:var(--font-body); }
+  padding:4px 6px 4px 14px; border:1px solid var(--ui-accent); border-radius:999px; background:var(--ui-bg); font-family:var(--font-body); }
 .app-chip-icon { flex:none; color:var(--ui-accent); animation:app-chip-glow 3s ease-in-out infinite; }
 @keyframes app-chip-glow { 50% { filter:drop-shadow(0 0 6px var(--ui-accent)); } }
 @media (prefers-reduced-motion: reduce) { .app-chip-icon { animation:none; } }
@@ -923,7 +930,7 @@ input::placeholder { color: var(--text-muted); }
 /* 3D backdrop (lib/ocp-hero3d.js): behind .app-container (z-index 1), dimmed for contrast. */
 .ocp-hero3d { position:fixed; inset:0; z-index:0; pointer-events:none; }
 .ocp-hero3d canvas { display:block; width:100%; height:100%; }
-.ocp-hero3d-shade { position:absolute; inset:0; background:linear-gradient(180deg, rgba(6,10,16,.74), rgba(6,10,16,.84) 45%, rgba(6,10,16,.9)); }
+.ocp-hero3d-shade { position:absolute; inset:0; background:linear-gradient(180deg, rgba(6,10,16,.12), rgba(6,10,16,.3)); }
 
 /* ── app-embed mode ──────────────────────────────────────────────
    Set by the tiny inline script at the top of <body> when the page is
@@ -1095,7 +1102,9 @@ if (APP_EMBED) {
 
     <main id="dialer-main" tabindex="-1">
     <section id="home-screen" aria-labelledby="home-title" hidden>
+      <div id="home-band" aria-hidden="true"></div>
       <h1 id="home-title">Call anyone. Start without an account.</h1>
+      <div class="home-body">
       <button type="button" class="home-card" id="home-card-phone" onclick="homePhone()">
         <strong>Call a phone number</strong>
         <span>Paid. Needs a free account and an OpenCall number.</span>
@@ -1164,6 +1173,7 @@ if (APP_EMBED) {
       </div>
 
       <nav class="home-foot" aria-label="Legal"><a href="/privacy">Privacy</a> <a href="/terms">Terms</a></nav>
+      </div>
     </section>
     <input type="tel" id="inp-dial" class="sr-only" inputmode="tel" autocomplete="off" aria-label="Number to call" aria-describedby="dial-hint">
     <span style="display:none" id="lbl-mynum"></span>
@@ -10708,6 +10718,7 @@ function _closeViews() {
 
 function _enterSub(kind) {
   _homeSub = kind;
+  window.scrollTo?.(0, 0);   // the back arrow is in the header
   if (kind === 'link' || kind === 'ocp') {
     document.getElementById('screen-dialer').classList.add('home-sub');
     document.getElementById('home-view-' + kind).hidden = false;
@@ -10807,7 +10818,7 @@ function _stopHero() {
 function homePhone() {
   hideHome();
   _enterSub('dialer');
-  document.getElementById('dialer-main')?.focus();
+  document.getElementById('dialer-main')?.focus({ preventScroll: true });
 }
 
 // ── home: call link ─────────────────────────────────────────

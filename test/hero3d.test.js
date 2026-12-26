@@ -159,7 +159,7 @@ function scene(opts) {
   const ctx = vm.createContext({
     THREE,
     console: { error: () => log.errors++, warn: () => log.errors++, log() {} },
-    document: Object.assign(target(), { createElement: element, documentElement: {}, hidden: false }),
+    document: Object.assign(target(), { createElement: element, documentElement: {}, hidden: false, getElementById: () => null }),
     window: Object.assign(target(), { innerWidth: 390, innerHeight: 844, devicePixelRatio: 3 }),
     getComputedStyle: () => ({ getPropertyValue: () => '' }),
     requestAnimationFrame: () => ++log.frames,

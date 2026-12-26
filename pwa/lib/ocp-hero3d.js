@@ -23,7 +23,7 @@ function cssColor(name, fallback) {
 function build(scene, keep) {
   const accent = new THREE.Color(cssColor('--ui-accent', '#c8f55a'));
   const info = new THREE.Color(cssColor('--ui-info', '#7cc0ff'));
-  const body = keep(new THREE.MeshLambertMaterial({ color: 0x1d3a5f, emissive: info, emissiveIntensity: 0.12 }));
+  const body = keep(new THREE.MeshLambertMaterial({ color: 0x35679f, emissive: info, emissiveIntensity: 0.28 }));
   const glow = keep(new THREE.MeshLambertMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.55 }));
 
   function mesh(parent, geometry, material, x, y, z) {
@@ -154,8 +154,14 @@ export function start(host, opts) {
       const w = window.innerWidth || 1, h = window.innerHeight || 1;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      camera.position.z = w < h ? 11 : 9;          // keep the phone inside a narrow screen
-      scene.position.y = w < h ? 1.9 : 0.8;        // above the cards, behind the headline
+      // Fit the phone (3.5 units wide, centred 0.15 above the origin) into the
+      // band the page keeps clear for it above the headline.
+      const band = document.getElementById('home-band')?.getBoundingClientRect();
+      const centre = band && band.height ? band.top + (window.scrollY || 0) + band.height / 2 : h * 0.22;
+      const wide = Math.min(w * 0.64, 270, band && band.height ? band.height * 1.6 : 270);
+      const halfTan = Math.tan(22.5 * Math.PI / 180);
+      camera.position.z = 3.5 * h / (2 * halfTan * wide);
+      scene.position.y = (h / 2 - centre) * 3.5 / wide - 0.15;
       camera.updateProjectionMatrix();
     };
     const listen = (target, type, fn) => { target.addEventListener(type, fn); s.listeners.push([target, type, fn]); };
