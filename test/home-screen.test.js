@@ -198,6 +198,24 @@ test('H4: invalid input shows an inline message and sends nothing', () => {
   assert.strictEqual(s.calls.length + s.lookups.length, 0);
 });
 
+// The home screen may now load exactly these, all same-origin, after first paint.
+const HOME_MAY_LOAD = [/^\/lib\/ocp-hero3d\.js$/, /^\.\/three\/[\w.-]+\.js$/];
+
+test('H7/H14: the only things the home screen loads are the local 3D files', () => {
+  const read = f => fs.readFileSync(path.join(__dirname, '../pwa/lib', f), 'utf8');
+  const specifiers = code => [...code.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^import\s*)(['"])([^'"\n]+)\1/gm)].map(m => m[2]);
+  const loader = SRC.slice(SRC.indexOf('// ── home: 3D backdrop loader'), SRC.indexOf('// The dialer as it always was'));
+  const hero = read('ocp-hero3d.js');
+  const seen = [...specifiers(loader), ...specifiers(hero)];
+  assert.ok(seen.length >= 2);
+  for (const spec of seen) assert.ok(HOME_MAY_LOAD.some(ok => ok.test(spec)), spec);
+  for (const code of [loader, hero]) assert.doesNotMatch(code, /https?:|fetch\(|XMLHttpRequest|WebSocket|sendBeacon|new Image|importScripts/);
+  // three's own files import only their siblings.
+  for (const f of fs.readdirSync(path.join(__dirname, '../pwa/lib/three')).filter(f => f.endsWith('.js'))) {
+    for (const spec of specifiers(read('three/' + f))) assert.match(spec, /^\.\/three\.[\w.]+\.js$/, f);
+  }
+});
+
 // ── H5 ──────────────────────────────────────────────────────
 test('H5: the flag holds only "1", and placing a call sets it and leaves the home screen', () => {
   const s = sandbox(['_hasActed', '_markFirstAction', 'showHome', 'hideHome', '_isGuest', 'showCallingScreen'], {
