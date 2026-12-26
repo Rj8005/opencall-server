@@ -888,6 +888,8 @@ input::placeholder { color: var(--text-muted); }
 .home-body { background:rgba(6,10,16,.82); border-radius:var(--r-3); margin:0 calc(-1 * var(--sp-2)); padding:var(--sp-2); }
 .home-card { display:block; width:100%; text-align:left; min-height:72px; margin:0 0 var(--sp-3); padding:var(--sp-4);
   background:var(--ui-surface); border:1px solid var(--ui-border); border-radius:var(--r-2); color:var(--ui-text); cursor:pointer; font-family:var(--font-body); }
+.home-tag { float:right; margin-left:var(--sp-2); padding:2px 10px; border:1px solid var(--ui-border); border-radius:999px;
+  font-size:12px; font-style:normal; color:var(--ui-text-muted); }
 .home-card strong { display:block; font-size:var(--fs-4); }
 .home-card span { display:block; font-size:var(--fs-1); color:var(--ui-text-muted); margin-top:var(--sp-1); }
 /* screens opened from a home card */
@@ -1105,24 +1107,22 @@ if (APP_EMBED) {
       <div id="home-band" aria-hidden="true"></div>
       <h1 id="home-title">Call anyone. Start without an account.</h1>
       <div class="home-body">
-      <button type="button" class="home-card" id="home-card-phone" onclick="homePhone()">
-        <strong>Call a phone number</strong>
-        <span>Paid. Needs a free account and an OpenCall number.</span>
-      </button>
       <button type="button" class="home-card" id="home-card-link" onclick="homeCreateLink()">
-        <strong>Create a call link</strong>
+        <em class="home-tag">Free</em>
+        <strong>Share a call link</strong>
         <span>Share it so people can call you from a browser.</span>
       </button>
       <div id="home-view-link" class="home-view" hidden>
-        <h2>Create a call link</h2>
+        <h2>Share a call link</h2>
         <div id="home-link-panel" class="home-panel" role="status" aria-live="polite" hidden></div>
       </div>
       <button type="button" class="home-card" id="home-card-ocp" onclick="homeShowOcp()">
-        <strong>Call an OpenCall ID</strong>
+        <em class="home-tag">Free</em>
+        <strong>Call an OpenCall friend</strong>
         <span>Free call to an ocp: address or @handle.</span>
       </button>
       <div id="home-view-ocp" class="home-view" hidden>
-      <h2>Call an OpenCall ID</h2>
+      <h2>Call an OpenCall friend</h2>
       <div id="home-ocp-panel" class="home-panel" hidden>
         <label class="sr-only" for="home-ocp-input">ocp: address or @handle</label>
         <input type="text" id="home-ocp-input" class="handle-inp" placeholder="@handle or ocp:…" autocomplete="off" autocapitalize="none" spellcheck="false"
@@ -1131,6 +1131,11 @@ if (APP_EMBED) {
         <p id="home-ocp-msg" role="alert"></p>
       </div>
       </div>
+      <button type="button" class="home-card" id="home-card-phone" onclick="homePhone()">
+        <em class="home-tag">Paid</em>
+        <strong>Call a phone number</strong>
+        <span>Paid. Needs a free account and an OpenCall number.</span>
+      </button>
       <div id="app-chip" class="app-chip">
         <svg class="app-chip-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><path d="M11 18h2"/></svg>
         <div class="app-chip-text"><span>Android app: call nearby phones with no internet</span><small id="app-chip-meta">Android only</small></div>
