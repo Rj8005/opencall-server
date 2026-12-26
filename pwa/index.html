@@ -887,6 +887,18 @@ input::placeholder { color: var(--text-muted); }
 .home-panel { margin:0 0 var(--sp-3); padding:var(--sp-4); border:1px solid var(--ui-divider); border-radius:var(--r-2); }
 .home-panel p { margin:0 0 var(--sp-2); font-size:var(--fs-2); word-break:break-word; }
 .home-trust { text-align:center; font-size:var(--fs-1); color:var(--ui-text-muted); margin:var(--sp-5) 0; }
+.home-sec { margin:var(--sp-6) 0 0; font-family:var(--font-body); }
+.home-sec h2 { font-size:var(--fs-4); margin:0 0 var(--sp-3); color:var(--ui-text); }
+.home-sec p, .home-sec li { font-size:var(--fs-2); line-height:1.5; color:var(--ui-text-muted); }
+.home-steps, .home-list { margin:0; padding-left:var(--sp-5); }
+.home-steps li, .home-list li { margin:0 0 var(--sp-2); }
+.home-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:var(--sp-3); list-style:none; margin:0; padding:0; }
+.home-grid li, .home-box { background:var(--ui-surface); border:1px solid var(--ui-divider); border-radius:var(--r-2); padding:var(--sp-4); }
+.home-grid h3 { font-size:var(--fs-3); margin:0 0 var(--sp-1); color:var(--ui-text); }
+.home-grid p { margin:0; font-size:var(--fs-1); }
+.home-box p { margin:var(--sp-3) 0 0; }
+.home-foot { display:flex; justify-content:center; gap:var(--sp-5); margin:var(--sp-5) 0 0; }
+.home-foot a { color:var(--ui-info); font-size:var(--fs-2); min-height:44px; display:inline-flex; align-items:center; }
 
 /* ── app-embed mode ──────────────────────────────────────────────
    Set by the tiny inline script at the top of <body> when the page is
@@ -1056,10 +1068,10 @@ if (APP_EMBED) {
 
     <main id="dialer-main" tabindex="-1">
     <section id="home-screen" aria-labelledby="home-title" hidden>
-      <h1 id="home-title">Call anyone. No account needed.</h1>
+      <h1 id="home-title">Call anyone. Start without an account.</h1>
       <button type="button" class="home-card" id="home-card-phone" onclick="homePhone()">
         <strong>Call a phone number</strong>
-        <span>Paid call. You are asked to sign in only when you dial.</span>
+        <span>Paid. Needs a free account and an OpenCall number.</span>
       </button>
       <button type="button" class="home-card" id="home-card-link" onclick="homeCreateLink()">
         <strong>Create a call link</strong>
@@ -1078,6 +1090,41 @@ if (APP_EMBED) {
         <p id="home-ocp-msg" role="alert"></p>
       </div>
       <p class="home-trust">Private by default · Free between OpenCall users</p>
+
+      <div class="home-sec">
+        <h2>How it works</h2>
+        <ol class="home-steps">
+          <li>Open this page. There is no sign-up form to start.</li>
+          <li>Pick how to call: a phone number, a call link or an OpenCall ID.</li>
+          <li>Allow the microphone when asked, and talk.</li>
+        </ol>
+      </div>
+
+      <div class="home-sec">
+        <h2>What you can do</h2>
+        <ul class="home-grid">
+          <li><h3>Voice calls</h3><p>Calls between OpenCall users are free and encrypted in transit (WebRTC).</p></li>
+          <li><h3>Video</h3><p>Turn the camera on during a call between OpenCall users.</p></li>
+          <li><h3>Call links</h3><p>Your caller needs no account. Keep OpenCall open to receive the call.</p></li>
+          <li><h3>Phone numbers</h3><p>Paid. They travel over the phone network and are not end-to-end private.</p></li>
+          <li><h3>In your browser</h3><p>Nothing to install to start calling.</p></li>
+          <li><h3>Not for emergencies</h3><p>OpenCall cannot call emergency numbers. Use your phone.</p></li>
+        </ul>
+      </div>
+
+      <div class="home-sec home-box">
+        <h2>What we don't collect</h2>
+        <ul class="home-list">
+          <li>No name, email or phone number is asked for to start.</li>
+          <li>Your recovery words and private key never reach us unencrypted.</li>
+          <li>We don't record your calls.</li>
+          <li>Your contact list stays on this device.</li>
+          <li>No advertising or analytics trackers on this screen.</li>
+        </ul>
+        <p>Running calls still means handling some data, such as IP addresses and call records. The privacy policy lists it.</p>
+      </div>
+
+      <nav class="home-foot" aria-label="Legal"><a href="/privacy">Privacy</a> <a href="/terms">Terms</a></nav>
     </section>
     <input type="tel" id="inp-dial" class="sr-only" inputmode="tel" autocomplete="off" aria-label="Number to call" aria-describedby="dial-hint">
     <span style="display:none" id="lbl-mynum"></span>

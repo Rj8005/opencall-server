@@ -60,7 +60,7 @@ const homeOn = s => s.el('screen-dialer').classList.contains('home-on');
 
 // ── H1 ──────────────────────────────────────────────────────
 test('H1: the markup has the headline, three cards, the trust line and a Sign in link', () => {
-  assert.ok(SRC.includes('<h1 id="home-title">Call anyone. No account needed.</h1>'));
+  assert.ok(SRC.includes('<h1 id="home-title">Call anyone. Start without an account.</h1>'));
   for (const label of ['Call a phone number', 'Create a call link', 'Call an OpenCall ID']) {
     assert.ok(SRC.includes('<strong>' + label + '</strong>'), label);
   }
@@ -277,4 +277,20 @@ test('H8: signed-in users (vault or legacy) see no home screen', () => {
 
 test('H8: app=1 shows no home screen', () => {
   assert.ok(!homeOn(boot({ app: true, search: '?app=1&number=%2B15551234567' })));
+});
+
+// ── H10 ─────────────────────────────────────────────────────
+test('H10: honest copy — required statements present, no overclaiming', () => {
+  const from = SRC.indexOf('<section id="home-screen"');
+  const home = SRC.slice(from, SRC.indexOf('</section>', from));
+  assert.match(home, /How it works/);
+  assert.match(home, /encrypted in transit \(WebRTC\)/);
+  assert.match(home, /phone network and are not end-to-end private/);
+  assert.match(home, /Paid\. Needs a free account and an OpenCall number\./);
+  assert.match(home, /Your caller needs no account/);
+  assert.match(home, /What we don't collect/);
+  assert.ok(home.includes('href="/privacy"') && home.includes('href="/terms"'));
+  const tiles = home.slice(home.indexOf('class="home-grid"'), home.indexOf('</ul>', home.indexOf('class="home-grid"'))).match(/<li>/g);
+  assert.ok(tiles.length >= 4 && tiles.length <= 6);
+  assert.doesNotMatch(home, /anonym|unhack|military|untraceable|offline|\bmesh\b|\bAPK\b|Android app/i);
 });
