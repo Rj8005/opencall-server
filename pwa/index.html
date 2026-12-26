@@ -1129,15 +1129,6 @@ if (APP_EMBED) {
       <h1 id="home-title">Talk to anyone. Start in seconds.</h1>
       <p class="home-subline">No sign-up needed to begin.</p>
       <div class="home-body">
-      <button type="button" class="home-card" id="home-card-link" onclick="homeCreateLink()">
-        <em class="home-tag">Free</em>
-        <strong>Share a call link</strong>
-        <span>Send a link to anyone. They tap it, and you're talking, right from their browser.</span>
-      </button>
-      <div id="home-view-link" class="home-view" hidden>
-        <h2>Share a call link</h2>
-        <div id="home-link-panel" class="home-panel" role="status" aria-live="polite" hidden></div>
-      </div>
       <button type="button" class="home-card" id="home-card-ocp" onclick="homeShowOcp()">
         <em class="home-tag">Free</em>
         <strong>Call an OpenCall friend</strong>
@@ -1152,6 +1143,15 @@ if (APP_EMBED) {
         <button type="button" class="handle-btn" onclick="homeCallOcp()">Call</button>
         <p id="home-ocp-msg" role="alert"></p>
       </div>
+      </div>
+      <button type="button" class="home-card" id="home-card-link" onclick="homeCreateLink()">
+        <em class="home-tag">Free</em>
+        <strong>Share a call link</strong>
+        <span>Send a link to anyone. They tap it, and you're talking, right from their browser.</span>
+      </button>
+      <div id="home-view-link" class="home-view" hidden>
+        <h2>Share a call link</h2>
+        <div id="home-link-panel" class="home-panel" role="status" aria-live="polite" hidden></div>
       </div>
       <button type="button" class="home-card" id="home-card-phone" onclick="homePhone()">
         <em class="home-tag">Paid</em>

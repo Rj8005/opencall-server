@@ -218,7 +218,7 @@ test('H14: no WebGL, or a renderer that throws, returns false with nothing left 
 // ── service worker ──────────────────────────────────────────
 test('H14: the cache version is bumped and the 3D files are never precached', () => {
   const sw = fs.readFileSync(path.join(pwa, 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE = 'ocp-v58';/);
+  assert.match(sw, /const CACHE = 'ocp-v59';/);
   assert.doesNotMatch(/const ASSETS = \[[^\]]*\]/.exec(sw)[0], /hero3d|three/);
 });
 

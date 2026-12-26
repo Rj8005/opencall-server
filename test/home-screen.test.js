@@ -65,7 +65,7 @@ const homeOn = s => s.el('screen-dialer').classList.contains('home-on');
 test('H1: the markup has the headline, three cards, the trust line and a Sign in link', () => {
   assert.ok(SRC.includes('<h1 id="home-title">Talk to anyone. Start in seconds.</h1>'));
   const cards = [...SRC.matchAll(/<em class="home-tag">(\w+)<\/em>\s*<strong>([^<]+)<\/strong>/g)].map(m => [m[2], m[1]]);
-  assert.deepStrictEqual(cards, [['Share a call link', 'Free'], ['Call an OpenCall friend', 'Free'], ['Call a phone number', 'Paid']]);
+  assert.deepStrictEqual(cards, [['Call an OpenCall friend', 'Free'], ['Share a call link', 'Free'], ['Call a phone number', 'Paid']]);
   assert.ok(SRC.includes('Calls between OpenCall users are always free and encrypted.'));
   assert.match(SRC, /id="home-signin"[^>]*onclick="homeSignIn\(\)">Sign in</);
   assert.match(SRC, /<section id="home-screen"[^>]*hidden>/);
