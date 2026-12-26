@@ -1022,6 +1022,10 @@ if (APP_EMBED) {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5c0-1 1.2-1.7 2.5-1.7s2.5.7 2.5 1.7-1.2 1.6-2.5 1.9-2.5.9-2.5 1.9 1.2 1.7 2.5 1.7 2.5-.7 2.5-1.7"/></svg><span class="sr-only">Balance </span><span id="header-balance-amt">$0.00</span><span class="sr-only">, add funds</span>
         </button>
         <button type="button" id="header-kyc-badge" onclick="openKycStatusFromHeader()" aria-label="Verification status" style="display:none"></button>
+        <!-- G1: shown only for a guest (local identity, no account). Hidden
+             once signed in / enrolled, and always hidden under APP_EMBED via
+             .app-header's display:none rule. -->
+        <button type="button" id="guest-chip" class="hdr-chip" onclick="openSignInSheet()" style="display:none">Guest · Sign in</button>
         <div id="status-pill" class="status-pill pill-routing" role="status">Connecting</div>
         <button type="button" id="btn-profile" class="hdr-avatar" aria-label="Profile and settings" aria-haspopup="dialog">
           <span id="profile-initials" aria-hidden="true">?</span>
@@ -1089,6 +1093,9 @@ if (APP_EMBED) {
           <button type="button" class="sheet-item" onclick="closeProfileSheet();openCallLink()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></svg><span class="sheet-item-t">Call link</span><span id="link-badge" class="badge" style="display:none"></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
           <button type="button" class="sheet-item" onclick="closeProfileSheet();openProfileSettings()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span class="sheet-item-t">Profile</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
           <button type="button" class="sheet-item" onclick="closeProfileSheet();backupIdentity()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span class="sheet-item-t">Back up</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
+          <!-- G5: exactly one of these two is shown, toggled by _refreshAccountMenu() whenever the sheet opens. -->
+          <button type="button" id="menu-signin-item" class="sheet-item" onclick="closeProfileSheet();openSignInSheet('')" style="display:none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg><span class="sheet-item-t">Sign in</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
+          <button type="button" id="menu-signout-item" class="sheet-item" onclick="closeProfileSheet();doSignOut()" style="display:none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg><span id="menu-signout-label" class="sheet-item-t">Sign out</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
         </nav>
 
         <!-- Find / add by handle or OCP code -->
@@ -1106,6 +1113,17 @@ if (APP_EMBED) {
         </section>
       </div>
       <div id="sheet-status" class="sheet-toast" role="status" aria-live="polite"></div>
+    </dialog>
+
+    <!-- G2: sign-in sheet — dismissible, opened only when an action needs an
+         account. Content is built by openSignInSheet()/_renderSignInSheet()
+         below; cancel must leave everything exactly as it was. -->
+    <dialog id="signin-sheet" class="sheet" aria-labelledby="signin-sheet-title">
+      <div class="sheet-head">
+        <h2 id="signin-sheet-title">Sign in</h2>
+        <button type="button" id="btn-signin-sheet-close" class="sheet-close" aria-label="Close" onclick="closeSignInSheet()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div id="signin-sheet-body" class="sheet-body"></div>
     </dialog>
 
     <!-- International number — entry point for the buy-a-number flow.
@@ -2155,6 +2173,8 @@ function _setIntlCardOwned(info) {
     meta.style.display = '';
     meta.textContent = 'Balance ' + info.balanceFormatted;
   }
+  // G4: an owned number is something at stake — nudge toward backup.
+  if (typeof _maybeShowBackupNudge === 'function') _maybeShowBackupNudge('owns-number');
 }
 
 function _resetIntlCard() {
@@ -2291,6 +2311,8 @@ function _setHeaderBalanceChip(balancePaise) {
   if (APP_EMBED || balancePaise == null) { chip.style.display = 'none'; return; }
   amt.textContent = fmtUsd(balancePaise);
   chip.style.display = 'inline-flex';
+  // G4: a balance above zero is something at stake — nudge toward backup.
+  if (balancePaise > 0 && typeof _maybeShowBackupNudge === 'function') _maybeShowBackupNudge('has-balance');
 }
 
 let _intlCardChecked = false;
@@ -3215,6 +3237,43 @@ async function _runInternationalFlow(direct) {
     mount(ovl);
   }
 
+  // G4: hard backup gate, inline — reached only from the "Buy this number"
+  // click, only when ocp_backed_up isn't already true. Both paths set it
+  // on success, so either resumes straight into the purchase.
+  function showBackupRequiredStep(ctx) {
+    const { ovl, wrap } = makeOvl();
+    addHeader(wrap, ovl, 'Back up first');
+
+    const p = document.createElement('p');
+    p.style.cssText = SUB;
+    p.textContent = 'Back up your identity before buying a number, so you can still reach it — ' +
+      'and keep the number — if you ever lose this device.';
+    wrap.appendChild(p);
+
+    const createBtn = document.createElement('button');
+    createBtn.textContent = 'Create a free account';
+    createBtn.style.cssText = BTN_PRI;
+    createBtn.onclick = async () => {
+      const ok = await openSignInSheet('Create a free account to protect your number purchase');
+      if (ok) { unmount(ovl); showConfirmStep(ctx); }
+    };
+    wrap.appendChild(createBtn);
+
+    const wordsBtn = document.createElement('button');
+    wordsBtn.textContent = 'Back up with 12 words or Google';
+    wordsBtn.style.cssText = BTN_SEC;
+    wordsBtn.onclick = () => { unmount(ovl); backupIdentity(); };
+    wrap.appendChild(wordsBtn);
+
+    const backBtn = document.createElement('button');
+    backBtn.textContent = 'Back';
+    backBtn.style.cssText = BTN_SEC;
+    backBtn.onclick = () => { unmount(ovl); showConfirmStep(ctx); };
+    wrap.appendChild(backBtn);
+
+    mount(ovl);
+  }
+
   // ── Step 4: confirm price and buy ───────────────────────
   async function showConfirmStep(ctx) {
     const { ovl, wrap } = makeOvl();
@@ -3330,7 +3389,14 @@ async function _runInternationalFlow(direct) {
     } else {
       buyBtn.textContent = 'Buy this number';
       buyBtn.style.cssText = BTN_PRI;
-      buyBtn.onclick = () => { unmount(ovl); showPurchasingStep(ctx); };
+      // G4: a hard, inline gate — a purchased number is useless if the
+      // identity that owns it is lost, so backup is required (not just
+      // nudged) before the purchase goes through.
+      buyBtn.onclick = () => {
+        unmount(ovl);
+        if (localStorage.getItem('ocp_backed_up') === 'true') showPurchasingStep(ctx);
+        else showBackupRequiredStep(ctx);
+      };
       wrap.appendChild(buyBtn);
       const fine = document.createElement('p');
       fine.style.cssText = MUTED;
@@ -7854,8 +7920,16 @@ async function doCall() {
       return;
     }
   }
-  // IDT-DIALOUT STEP 2: not on OCP — dial via JsSIP/Kamailio → IDT carrier
+  // IDT-DIALOUT STEP 2: not on OCP — dial via JsSIP/Kamailio → IDT carrier.
+  // G2: a guest needs an account to call a real phone number — the free-
+  // first OCP lookup above already failed, so ask now, inline; the dialed
+  // number is untouched either way (cancel resumes exactly this screen).
   if (USE_IDT_DIALOUT) {
+    if (!APP_EMBED && _isGuest()) {
+      showDialHint('Sign in to continue', false);
+      const ok = await openSignInSheet('Create a free account to call phone numbers');
+      if (!ok) { showDialHint('Enter a number to call', false); return; }
+    }
     callWith = to;
     currentDialedNumber = to;
     showCallingScreen(to);
@@ -8432,10 +8506,15 @@ async function doHangup() {
   endCall();
   setConnectionStatus('online');
 }
-// ── Post-call backup nudge ─────────────────────────────────
-function _maybeShowBackupNudge() {
+// ── Post-call / at-stake backup nudge ───────────────────────
+// G4: non-blocking, dismissible, never a modal. Fires after the first
+// successful call (the original trigger — pass nothing) or as soon as
+// anything is at stake: an owned number (_setIntlCardOwned) or a balance
+// above zero (_setHeaderBalanceChip) — pass either reason string. Shown
+// at most once per session either way.
+function _maybeShowBackupNudge(reason) {
   if (_backupNudgeShown) return;
-  if (!_iceWasConnected)  return;
+  if (!reason && !_iceWasConnected) return;
   if (localStorage.getItem('ocp_backed_up') === 'true') return;
   _backupNudgeShown = true;
   setTimeout(_showBackupBanner, 400);   // let the dialer screen settle first
@@ -9858,6 +9937,150 @@ function _maybeShowEnrollCard() {
   main.insertBefore(card, main.firstChild);   // directly under the header
 }
 
+// ── G2: sign-in sheet (dismissible, not a page) ─────────────
+// Opened only when an action needs an account. Resolves true on success
+// (the caller resumes what it was attempting) or false on cancel/close
+// (the caller must leave everything exactly as it was — nothing lost).
+let _signInResolve = null;
+function _isGuest() { try { return localStorage.getItem('ocp_vault_enrolled') !== '1'; } catch (e) { return true; } }
+
+function openSignInSheet(reason) {
+  return new Promise(resolve => {
+    _signInResolve = resolve;
+    _renderSignInWelcome(reason || '');
+    const dlg = document.getElementById('signin-sheet');
+    if (!dlg) { resolve(false); return; }
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+  });
+}
+function closeSignInSheet(result) {
+  const dlg = document.getElementById('signin-sheet');
+  if (dlg) { if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open'); }
+  const r = _signInResolve; _signInResolve = null;
+  if (r) r(result === true);
+}
+
+function _sheetClear() {
+  const body = document.getElementById('signin-sheet-body');
+  if (body) body.textContent = '';
+  return body;
+}
+
+function _renderSignInWelcome(reason) {
+  const body = _sheetClear();
+  if (!body) return;
+  if (reason) _onbText(body, reason, _ONB.P);
+  _onbButton(body, 'Create account', _ONB.BTN, () => _sheetCreateAccount(reason));
+  _onbButton(body, 'Sign in', _ONB.BTN2, () => _sheetSignIn(reason));
+  _onbButton(body, 'Cancel', _ONB.LINK, () => closeSignInSheet(false));
+}
+
+// Creates an account for the EXISTING local identity (same ocp: address —
+// nothing migrates, per G3). No 12-word reveal here: the vault copy this
+// makes is itself a recovery path (sign in from any device with the
+// username/password), same as _enrollExistingIdentity()'s existing flow.
+function _sheetCreateAccount(reason) {
+  _usernameStep({ wrap: _sheetClear() }, 'Pick a username', 'This becomes your @handle.', username => {
+    _passwordStep({ wrap: _sheetClear() }, username, 'Choose a password', async password => {
+      const busy = _sheetClear();
+      _onbText(busy, 'Creating account…', _ONB.P);
+      try {
+        if (!myIdentity) myIdentity = await getOrCreateIdentity();
+        const acct = await _acct();
+        await acct.vaultCreate(myIdentity, username, password);
+      } catch (e) {
+        const body = _sheetClear();
+        _onbText(body, _profileErrorMessage(e), _ONB.ERR);
+        _onbButton(body, e && e.code === 'username_taken' ? 'Pick another username' : 'Try again', _ONB.BTN, () => _sheetCreateAccount(reason));
+        _onbButton(body, 'Cancel', _ONB.LINK, () => closeSignInSheet(false));
+        return;
+      }
+      localStorage.setItem('ocp_vault_enrolled', '1');
+      localStorage.setItem('ocp_vault_username', username);
+      localStorage.setItem('ocp_backed_up', 'true');
+      _sipSyncPushLocal();
+      updateHeaderInfo(username, null);
+      const chip = document.getElementById('guest-chip');
+      if (chip) chip.style.display = 'none';
+      _hideEnrollCard();
+      closeSignInSheet(true);
+    }, () => _renderSignInWelcome(reason));
+  }, () => _renderSignInWelcome(reason));
+}
+
+function _sheetSignIn(reason) {
+  const body = _sheetClear();
+  if (!body) return;
+  _onbText(body, 'Use your username and password, or restore another way.', _ONB.P);
+  const u = _onbInput(body, 'username', 'text', { autocomplete: 'username' });
+  const p = _onbInput(body, 'Password', 'password', { autocomplete: 'current-password' });
+  const err = _onbText(body, '', _ONB.ERR);
+  const go = _onbButton(body, 'Sign in', _ONB.BTN, async () => {
+    const name = normalizeUsernameLocal(u.value);
+    if (!name || !p.value) { err.textContent = 'Enter your username and password.'; return; }
+    go.disabled = true; go.textContent = 'Signing in…';
+    try {
+      const acct = await _acct();
+      const out = await acct.vaultLogin(name, p.value);
+      p.value = '';
+      myIdentity = out.identity;
+      await saveIdentity(myIdentity);
+      _clearAccountState();
+      localStorage.setItem('ocp_vault_enrolled', '1');
+      localStorage.setItem('ocp_vault_username', out.username);
+      localStorage.setItem('ocp_backed_up', 'true');
+      updateHeaderInfo(out.username, null);
+      const chip = document.getElementById('guest-chip');
+      if (chip) chip.style.display = 'none';
+      _hideEnrollCard();
+      closeSignInSheet(true);
+    } catch (e) {
+      go.disabled = false; go.textContent = 'Sign in';
+      err.textContent = 'Wrong username or password.';
+    }
+  });
+  _onbButton(body, 'Restore with 12 words', _ONB.BTN2, () => { closeSignInSheet(false); _restoreFromPhraseAndReload(); });
+  _onbButton(body, 'Restore with Google', _ONB.BTN2, () => { closeSignInSheet(false); _restoreIdentityWithGoogle(); });
+  _onbButton(body, 'Back', _ONB.LINK, () => _renderSignInWelcome(reason));
+}
+
+// G5: toggles the profile sheet's Sign in / Sign out items — exactly one
+// is shown, matching the current guest/signed-in state. Called each time
+// the sheet opens, since state can change while it's closed.
+function _refreshAccountMenu() {
+  const guest = _isGuest();
+  const signin = document.getElementById('menu-signin-item');
+  const signout = document.getElementById('menu-signout-item');
+  const signoutLabel = document.getElementById('menu-signout-label');
+  if (signin) signin.style.display = guest ? '' : 'none';
+  if (signout) signout.style.display = '';
+  if (signoutLabel) signoutLabel.textContent = guest ? 'Remove this device identity' : 'Sign out';
+}
+
+// G5: for a signed-in (vault-enrolled) user this just clears the local
+// session — the account is still reachable by signing back in. For a
+// guest there is no server-side copy of the identity at all, so this
+// deletes it permanently unless it was already backed up; confirm with
+// an explicit warning either way.
+function doSignOut() {
+  const guest = _isGuest();
+  const msg = guest
+    ? (localStorage.getItem('ocp_backed_up') === 'true'
+        ? 'Remove this identity from this device? You backed it up, so you can restore it with your 12 words or Google backup.'
+        : 'Remove this identity from this device? It has not been backed up — this cannot be undone and you will lose it for good.')
+    : 'Sign out of this device? You can sign back in with your username and password.';
+  if (!confirm(msg)) return;
+  if (ws) { try { ws.close(); } catch (e) {} }
+  localStorage.removeItem(OCP_KEY_STORAGE);
+  localStorage.removeItem('ocp_vault_enrolled');
+  localStorage.removeItem('ocp_vault_username');
+  _clearAccountState();
+  localStorage.removeItem('ocp_backed_up');
+  localStorage.removeItem('_ocp_guest_num');
+  myIdentity = null;
+  location.reload();
+}
+
 // Settings → Profile: enroll if not enrolled, otherwise change password.
 function openProfileSettings() {
   if (_needsOnboarding()) return _showOnboardingGate();
@@ -10236,10 +10459,12 @@ async function openCallLink() {
 }
 
 function initFlow() {
-  // No identity yet: full-screen gate, nothing else starts (SIP UA, ws
-  // register, push, account calls all stay idle). Finishing the gate
-  // persists an identity and reloads into this same startup.
-  if (_needsOnboarding()) { _showOnboardingGate(); return; }
+  // G1: guest-first. Never a blocking screen for a missing identity — one is
+  // minted silently (no network, no prompt, words never shown) by
+  // _startGuestOrSignedInSession() below, which also registers presence
+  // with the signal server in the background so the dialer is usable the
+  // instant it's drawn. _needsOnboarding() stays used elsewhere (the few
+  // actions below that still gate on it never see it true after this).
 
   // Push-wake: opened by a notification tap (or the tab was merely
   // backgrounded and the SW postMessage'd us — see the 'wake_sip' listener
@@ -10299,20 +10524,58 @@ function initFlow() {
   const server  = localStorage.getItem('server_url') || 'wss://signal.opencall.space';
 
   if (claimed === 'true' && name && number) {
+    // Existing legacy signed-in user (the old "Claim my number" flow) —
+    // unchanged behavior, per G1's "existing signed-in users see no change".
     show('dialer');
     updateHeaderInfo(name, number);
     initSignalServer(server, name, number);
     initSipUA();
-  } else {
-    show('register');
-    // Pre-fill saved values into the form
-    const nameEl = document.getElementById('input-name');
-    const numEl  = document.getElementById('input-number');
-    const srvEl  = document.getElementById('input-server');
-    if (nameEl && name)   nameEl.value = name;
-    if (numEl  && number) numEl.value  = number;
-    if (srvEl  && server) srvEl.value  = server;
+    return;
   }
+
+  // G1: everyone else — a brand-new guest, or a vault-enrolled user who
+  // never went through the legacy claim form (its localStorage flags are
+  // independent of ocp_vault_enrolled) — lands straight on the dialer.
+  show('dialer');
+  _startGuestOrSignedInSession(server);
+}
+
+// G1: ensures an identity exists (creating one silently if this is the very
+// first open — no network, no prompt, the 12 words are never shown here),
+// then registers presence with the signal server so free OCP-to-OCP calls,
+// @handle calls and incoming calls work immediately, all in the background
+// — the dialer itself is already visible by the time this runs.
+async function _startGuestOrSignedInSession(server) {
+  if (!myIdentity) myIdentity = await getOrCreateIdentity();
+  if (!myIdentity) myIdentity = await createIdentity();
+  if (!localStorage.getItem(OCP_KEY_STORAGE)) await saveIdentity(myIdentity);
+
+  const vaultEnrolled = localStorage.getItem('ocp_vault_enrolled') === '1';
+  const vaultUsername = localStorage.getItem('ocp_vault_username');
+  const displayName   = (vaultEnrolled && vaultUsername) ? vaultUsername : 'Guest';
+  updateHeaderInfo(displayName, null);
+  const chip = document.getElementById('guest-chip');
+  if (chip) chip.style.display = vaultEnrolled ? 'none' : '';
+
+  initSipUA(); // no-ops cleanly without SIP creds — nothing to do for a guest
+  await initSignalServer(server, displayName, _guestPresenceNumber());
+}
+
+// The signal server's 'register' message requires a non-empty `number`
+// (server.js's `if (!number) return error`) but never validates it looks
+// like a phone number (normalizeNumber only strips separators and adds a
+// leading '+'). A guest/vault-enrolled user without a purchased DID still
+// needs some value here to register presence — this placeholder is derived
+// from the identity, never shown anywhere in the UI, and starts with '+0'
+// (no country uses dialing code 0), so it can't collide with or be mistaken
+// for a real number. No server change needed or made.
+function _guestPresenceNumber() {
+  if (!myIdentity) return '+0guest';
+  let n = localStorage.getItem('_ocp_guest_num');
+  if (n) return n;
+  n = '+0' + myIdentity.ocp_address.replace(/[^0-9a-f]/gi, '').slice(0, 12);
+  localStorage.setItem('_ocp_guest_num', n);
+  return n;
 }
 
 // ── overlay helpers ────────────────────────────────────────
@@ -11390,6 +11653,7 @@ loadThreadsStore();
   function open() {
     if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
     var first = dlg.querySelector('#btn-sheet-close'); if (first) first.focus();
+    if (typeof _refreshAccountMenu === 'function') _refreshAccountMenu();
   }
   function close() {
     if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open');
@@ -11410,6 +11674,15 @@ loadThreadsStore();
     short.textContent = t.length > 26 ? t.slice(0, 14) + '…' + t.slice(-8) : t;
   }
   if (full && short) { mid(); new MutationObserver(mid).observe(full, { childList: true, characterData: true, subtree: true }); }
+})();
+
+// G2: sign-in sheet wiring — backdrop tap and Esc both resolve the open
+// promise with false (cancel), same contract as a Cancel button tap.
+(function () {
+  var dlg = document.getElementById('signin-sheet');
+  if (!dlg) return;
+  dlg.addEventListener('click', function (e) { if (e.target === dlg) closeSignInSheet(false); });
+  dlg.addEventListener('close', function () { closeSignInSheet(false); });
 
   // The toast sits below a modal dialog's top layer, so mirror messages into the sheet while it is open.
   var baseToast = window.toast;
