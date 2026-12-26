@@ -62,10 +62,10 @@ const homeOn = s => s.el('screen-dialer').classList.contains('home-on');
 
 // ── H1 ──────────────────────────────────────────────────────
 test('H1: the markup has the headline, three cards, the trust line and a Sign in link', () => {
-  assert.ok(SRC.includes('<h1 id="home-title">Call anyone. Start without an account.</h1>'));
+  assert.ok(SRC.includes('<h1 id="home-title">Talk to anyone. Start in seconds.</h1>'));
   const cards = [...SRC.matchAll(/<em class="home-tag">(\w+)<\/em>\s*<strong>([^<]+)<\/strong>/g)].map(m => [m[2], m[1]]);
   assert.deepStrictEqual(cards, [['Share a call link', 'Free'], ['Call an OpenCall friend', 'Free'], ['Call a phone number', 'Paid']]);
-  assert.ok(SRC.includes('Private by default · Free between OpenCall users'));
+  assert.ok(SRC.includes('Calls between OpenCall users are always free and encrypted.'));
   assert.match(SRC, /id="home-signin"[^>]*onclick="homeSignIn\(\)">Sign in</);
   assert.match(SRC, /<section id="home-screen"[^>]*hidden>/);
 });
@@ -137,7 +137,7 @@ test('H3: a guest gets a link with no account — random handle claimed, link sw
   assert.match(s.sent[0].handle, /^g_[0-9a-f]{10}$/);
   assert.strictEqual(s.saved[0].enabled, true);
   assert.ok(s.texts.includes('https://opencall.space/u/' + s.sent[0].handle));
-  assert.ok(s.texts.some(t => /without an account/.test(t)));
+  assert.ok(s.texts.some(t => /needs no account/.test(t)));
   assert.strictEqual(s.store.ocp_first_action, '1');
   assert.deepStrictEqual(s.buttons.map(b => b.label), ['Copy']);
 });
@@ -188,13 +188,13 @@ test('H4: invalid input shows an inline message and sends nothing', () => {
   const s = ocpSandbox();
   for (const bad of ['', 'alice', '@ab', 'ocp:123', '+919876543210', '112']) {
     s.dial(bad);
-    assert.match(s.msg(), /ocp: address or an @handle/, bad);
+    assert.match(s.msg(), /@name or an ocp: address/, bad);
   }
   s.dial('ocp:' + 'ab'.repeat(32));
   assert.match(s.msg(), /your own/);
   s.box.ws._ocpRegistered = false;
   s.dial('@alice');
-  assert.match(s.msg(), /Still connecting/);
+  assert.match(s.msg(), /still connecting/);
   assert.strictEqual(s.calls.length + s.lookups.length, 0);
 });
 
@@ -303,11 +303,17 @@ test('H10: honest copy — required statements present, no overclaiming', () => 
   const from = SRC.indexOf('<section id="home-screen"');
   const home = SRC.slice(from, SRC.indexOf('</section>', from));
   assert.match(home, /How it works/);
-  assert.match(home, /encrypted in transit \(WebRTC\)/);
-  assert.match(home, /phone network and are not end-to-end private/);
-  assert.match(home, /Paid\. Needs a free account and an OpenCall number\./);
-  assert.match(home, /Your caller needs no account/);
-  assert.match(home, /What we don't collect/);
+  // The five facts, in plain words.
+  assert.match(home, /free account and an OpenCall number first, and these calls are charged/);
+  assert.match(home, /normal phone network, so they aren't end-to-end private/);
+  assert.match(home, /OpenCall can't reach emergency services/);
+  assert.match(home, /No sign-up needed to begin\./);
+  assert.match(home, /The person calling needs no account/);
+  assert.match(home, /Your privacy/);
+  // No jargon on the three cards.
+  for (const card of home.match(/<button type="button" class="home-card"[\s\S]*?<\/button>/g)) {
+    assert.doesNotMatch(card.replace(/<[^>]+>/g, ' '), /WebRTC|end-to-end|ocp:/);
+  }
   assert.ok(home.includes('href="/privacy"') && home.includes('href="/terms"'));
   const tiles = home.slice(home.indexOf('class="home-grid"'), home.indexOf('</ul>', home.indexOf('class="home-grid"'))).match(/<li>/g);
   assert.ok(tiles.length >= 4 && tiles.length <= 6);

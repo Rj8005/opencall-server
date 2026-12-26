@@ -883,7 +883,10 @@ input::placeholder { color: var(--text-muted); }
    backing, so contrast never depends on what a frame draws behind it. */
 #home-band { height:clamp(150px, 24vh, 210px); }
 #screen-dialer.home-on .app-header { background:rgba(6,10,16,.8); border-radius:var(--r-2); padding-left:var(--sp-2); padding-right:var(--sp-2); }
-#home-screen h1 { font-family:var(--font-brand); font-size:var(--fs-6); line-height:1.2; margin:0 0 var(--sp-3); padding:var(--sp-2); text-align:center; color:var(--ui-text);
+.home-subline { margin:0 0 var(--sp-3); text-align:center; font-family:var(--font-body); font-size:var(--fs-3); color:var(--ui-text);
+  background:rgba(6,10,16,.68); border-radius:var(--r-2); padding:var(--sp-1) var(--sp-2); }
+#screen-dialer.home-on.home-sub .home-subline { display:none; }
+#home-screen h1 { font-family:var(--font-brand); font-size:var(--fs-6); line-height:1.2; margin:0 0 var(--sp-1); padding:var(--sp-2); text-align:center; color:var(--ui-text);
   background:rgba(6,10,16,.68); border-radius:var(--r-2); }
 .home-body { background:rgba(6,10,16,.82); border-radius:var(--r-3); margin:0 calc(-1 * var(--sp-2)); padding:var(--sp-2); }
 .home-card { display:block; width:100%; text-align:left; min-height:72px; margin:0 0 var(--sp-3); padding:var(--sp-4);
@@ -1105,12 +1108,13 @@ if (APP_EMBED) {
     <main id="dialer-main" tabindex="-1">
     <section id="home-screen" aria-labelledby="home-title" hidden>
       <div id="home-band" aria-hidden="true"></div>
-      <h1 id="home-title">Call anyone. Start without an account.</h1>
+      <h1 id="home-title">Talk to anyone. Start in seconds.</h1>
+      <p class="home-subline">No sign-up needed to begin.</p>
       <div class="home-body">
       <button type="button" class="home-card" id="home-card-link" onclick="homeCreateLink()">
         <em class="home-tag">Free</em>
         <strong>Share a call link</strong>
-        <span>Share it so people can call you from a browser.</span>
+        <span>Send a link to anyone. They tap it, and you're talking, right from their browser.</span>
       </button>
       <div id="home-view-link" class="home-view" hidden>
         <h2>Share a call link</h2>
@@ -1119,13 +1123,13 @@ if (APP_EMBED) {
       <button type="button" class="home-card" id="home-card-ocp" onclick="homeShowOcp()">
         <em class="home-tag">Free</em>
         <strong>Call an OpenCall friend</strong>
-        <span>Free call to an ocp: address or @handle.</span>
+        <span>Got their OpenCall ID or @name? Ring them for free.</span>
       </button>
       <div id="home-view-ocp" class="home-view" hidden>
       <h2>Call an OpenCall friend</h2>
       <div id="home-ocp-panel" class="home-panel" hidden>
-        <label class="sr-only" for="home-ocp-input">ocp: address or @handle</label>
-        <input type="text" id="home-ocp-input" class="handle-inp" placeholder="@handle or ocp:…" autocomplete="off" autocapitalize="none" spellcheck="false"
+        <label class="sr-only" for="home-ocp-input">Their @name or ocp: address</label>
+        <input type="text" id="home-ocp-input" class="handle-inp" placeholder="@name or ocp:…" autocomplete="off" autocapitalize="none" spellcheck="false"
                onkeydown="if(event.key==='Enter'){event.preventDefault();homeCallOcp()}">
         <button type="button" class="handle-btn" onclick="homeCallOcp()">Call</button>
         <p id="home-ocp-msg" role="alert"></p>
@@ -1134,47 +1138,47 @@ if (APP_EMBED) {
       <button type="button" class="home-card" id="home-card-phone" onclick="homePhone()">
         <em class="home-tag">Paid</em>
         <strong>Call a phone number</strong>
-        <span>Paid. Needs a free account and an OpenCall number.</span>
+        <span>Reach regular phones. You'll set up a free account and an OpenCall number first, and these calls are charged.</span>
       </button>
       <div id="app-chip" class="app-chip">
         <svg class="app-chip-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><path d="M11 18h2"/></svg>
-        <div class="app-chip-text"><span>Android app: call nearby phones with no internet</span><small id="app-chip-meta">Android only</small></div>
+        <div class="app-chip-text"><span>Android app: call nearby phones, even with no internet</span><small id="app-chip-meta">Android only</small></div>
         <span id="app-chip-soon" class="app-chip-soon">Coming soon</span>
         <a id="app-chip-get" class="app-chip-btn" rel="noopener" hidden>Get the app</a>
       </div>
-      <p class="home-trust">Private by default · Free between OpenCall users</p>
+      <p class="home-trust">Calls between OpenCall users are always free and encrypted.</p>
 
       <div class="home-sec">
         <h2>How it works</h2>
         <ol class="home-steps">
-          <li>Open this page. There is no sign-up form to start.</li>
-          <li>Pick how to call: a phone number, a call link or an OpenCall ID.</li>
-          <li>Allow the microphone when asked, and talk.</li>
+          <li>You open this page. There's no sign-up to fill in.</li>
+          <li>You choose how to call: a link, a friend or a phone number.</li>
+          <li>Your browser asks to use your microphone, and you start talking.</li>
         </ol>
       </div>
 
       <div class="home-sec">
         <h2>What you can do</h2>
         <ul class="home-grid">
-          <li><h3>Voice calls</h3><p>Calls between OpenCall users are free and encrypted in transit (WebRTC).</p></li>
-          <li><h3>Video</h3><p>Turn the camera on during a call between OpenCall users.</p></li>
-          <li><h3>Call links</h3><p>Your caller needs no account. Keep OpenCall open to receive the call.</p></li>
-          <li><h3>Phone numbers</h3><p>Paid. They travel over the phone network and are not end-to-end private.</p></li>
-          <li><h3>In your browser</h3><p>Nothing to install to start calling.</p></li>
-          <li><h3>Not for emergencies</h3><p>OpenCall cannot call emergency numbers. Use your phone.</p></li>
+          <li><h3>Voice calls</h3><p>Free between OpenCall users, and encrypted on the way.</p></li>
+          <li><h3>Video</h3><p>Switch your camera on whenever you like, during calls between OpenCall users.</p></li>
+          <li><h3>Call links</h3><p>The person calling needs no account. Just keep OpenCall open so you can pick up.</p></li>
+          <li><h3>Phone numbers</h3><p>Calls to regular phones are paid. They use the normal phone network, so they aren't end-to-end private.</p></li>
+          <li><h3>In your browser</h3><p>Nothing to install to get started.</p></li>
+          <li><h3>Emergencies</h3><p>In an emergency, please use your phone's own dialer. OpenCall can't reach emergency services.</p></li>
         </ul>
       </div>
 
       <div class="home-sec home-box">
-        <h2>What we don't collect</h2>
+        <h2>Your privacy</h2>
         <ul class="home-list">
-          <li>No name, email or phone number is asked for to start.</li>
+          <li>We don't ask for your name, email or phone number to get you started.</li>
           <li>Your recovery words and private key never reach us unencrypted.</li>
           <li>We don't record your calls.</li>
-          <li>Your contact list stays on this device.</li>
-          <li>No advertising or analytics trackers on this screen.</li>
+          <li>Your contacts stay on your device.</li>
+          <li>No ads and no analytics trackers on this screen.</li>
         </ul>
-        <p>Running calls still means handling some data, such as IP addresses and call records. The privacy policy lists it.</p>
+        <p>To connect calls we do handle some technical data, like IP addresses and call records. Our privacy policy lists it all.</p>
       </div>
 
       <nav class="home-foot" aria-label="Legal"><a href="/privacy">Privacy</a> <a href="/terms">Terms</a></nav>
@@ -7032,7 +7036,7 @@ async function onMessage(msg) {
       const st = document.getElementById('add-handle-status');
       if (st) st.textContent = '';
       toast('No one found with that handle/code');
-      _homeOcpMsg('No one found with that handle.');
+      _homeOcpMsg("We couldn't find anyone with that @name.");
       break;
     }
 
@@ -10895,12 +10899,12 @@ async function homeCreateLink() {
     _markFirstAction();
     panel.textContent = '';
     _onbText(panel, url, 'color:var(--ui-accent);');
-    _onbText(panel, 'Anyone can call you from this link without an account. Keep OpenCall open to receive the call.', ' ');
+    _onbText(panel, 'The person calling needs no account. Just keep OpenCall open so you can pick up.', ' ');
     if (navigator.share) _onbButton(panel, 'Share', _ONB.BTN, () => navigator.share({ title: 'Call me on OpenCall', url }).catch(() => {}));
     _onbButton(panel, 'Copy', _ONB.BTN2, () => _copyText(url, 'Link copied'));
   } catch (e) {
     panel.textContent = '';
-    _onbText(panel, 'Could not create your link. Check your connection and try again.', _ONB.ERR);
+    _onbText(panel, "We couldn't create your link just now. Please check your connection and try again.", _ONB.ERR);
   }
   panel.busy = false;
 }
@@ -10927,8 +10931,8 @@ function homeShowOcp() {
 
 function homeCallOcp() {
   const target = _parseOcpTarget(document.getElementById('home-ocp-input')?.value);
-  if (!target) return _homeOcpMsg('Enter an ocp: address or an @handle.');
-  if (!ws || ws.readyState !== 1 || !ws._ocpRegistered) return _homeOcpMsg('Still connecting. Try again in a moment.');
+  if (!target) return _homeOcpMsg("That doesn't look like an @name or an ocp: address.");
+  if (!ws || ws.readyState !== 1 || !ws._ocpRegistered) return _homeOcpMsg("We're still connecting. Please try again in a moment.");
   if (target.ocp) {
     if (myIdentity && target.ocp === myIdentity.ocp_address) return _homeOcpMsg("That's your own account.");
     _homeOcpMsg('');
