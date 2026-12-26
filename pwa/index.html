@@ -10574,6 +10574,7 @@ function showHome() {
   screen.classList.add('home-on');
   screen.classList.toggle('signed-in', !_isGuest());
   home.hidden = false;
+  _scheduleHero();
 }
 
 function hideHome() {
@@ -10581,6 +10582,74 @@ function hideHome() {
   const home = document.getElementById('home-screen');
   if (screen) screen.classList.remove('home-on');
   if (home) home.hidden = true;
+  _stopHero();
+}
+
+// ── home: 3D backdrop loader ────────────────────────────────
+// Decoration only. Fetched from this origin, after the home screen has painted.
+// Returns false (CSS background only), 'still' (one frame) or 'animate'.
+// env.webgl is read last, so nothing probes WebGL when another rule says no.
+function shouldLoad3D(env) {
+  if (env.appEmbed || !env.homeShowing) return false;   // app=1, or sent to the dialer
+  if (env.saveData) return false;
+  if (env.deviceMemory <= 2 || env.cores <= 2) return false;   // unknown (undefined) is allowed
+  if (!env.webgl) return false;
+  return env.reducedMotion ? 'still' : 'animate';
+}
+
+var _heroGen = 0, _heroModule = null;   // a newer generation cancels a pending load
+
+function _hasWebGL() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return false;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
+  } catch (e) { return false; }
+}
+
+function _heroEnv() {
+  const home = document.getElementById('home-screen');
+  return {
+    appEmbed: APP_EMBED,
+    homeShowing: !!home && !home.hidden,
+    saveData: !!navigator.connection?.saveData,
+    deviceMemory: navigator.deviceMemory,
+    cores: navigator.hardwareConcurrency,
+    reducedMotion: !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+    get webgl() { return _hasWebGL(); }
+  };
+}
+
+function _importHero() { return import('/lib/ocp-hero3d.js'); }
+
+async function _loadHero(gen) {
+  try {
+    if (gen !== _heroGen) return;
+    const env = _heroEnv();
+    const mode = shouldLoad3D(env);
+    if (!mode) return;
+    const mod = await _importHero();
+    if (gen !== _heroGen) return;   // left the home screen while it was loading
+    _heroModule = mod;
+    mod.start(document.getElementById('screen-dialer'), {
+      still: mode === 'still',
+      lowEnd: env.deviceMemory <= 4 || env.cores <= 4
+    });
+  } catch (e) { /* the CSS background stays */ }
+}
+
+function _scheduleHero() {
+  const gen = ++_heroGen;
+  requestAnimationFrame(() => {
+    if (window.requestIdleCallback) window.requestIdleCallback(() => _loadHero(gen), { timeout: 2000 });
+    else setTimeout(() => _loadHero(gen), 200);
+  });
+}
+
+function _stopHero() {
+  _heroGen++;
+  try { _heroModule?.stop(); } catch (e) {}
 }
 
 // The dialer as it always was; the sign-in sheet still comes from doCall().
