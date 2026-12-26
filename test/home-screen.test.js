@@ -214,3 +214,13 @@ test('H5: a free invite link counts, and the header menu has a Home entry', () =
   assert.match(SRC, /msg\.type === 'free_invite_ready'\) \{\n\s*_markFirstAction\(\);/);
   assert.match(SRC, /id="menu-home-item"[^>]*onclick="closeProfileSheet\(\);showHome\(\)"/);
 });
+
+// ── H6 ──────────────────────────────────────────────────────
+test('H6: app=1 never shows the home screen and never sets the flag', () => {
+  const s = sandbox(['showHome', '_markFirstAction', '_isGuest'], { APP_EMBED: true });
+  s.run('showHome(); _markFirstAction()');
+  assert.ok(!homeOn(s));
+  assert.deepStrictEqual(s.store, {});
+  assert.ok(SRC.includes('html.app-embed #home-screen { display: none !important; }'));
+  assert.doesNotMatch(SRC.slice(SRC.indexOf('window.ocpDial = function'), SRC.indexOf('function _normalizeE164')), /showHome|home-/);
+});
