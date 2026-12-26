@@ -1022,6 +1022,10 @@ if (APP_EMBED) {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5c0-1 1.2-1.7 2.5-1.7s2.5.7 2.5 1.7-1.2 1.6-2.5 1.9-2.5.9-2.5 1.9 1.2 1.7 2.5 1.7 2.5-.7 2.5-1.7"/></svg><span class="sr-only">Balance </span><span id="header-balance-amt">$0.00</span><span class="sr-only">, add funds</span>
         </button>
         <button type="button" id="header-kyc-badge" onclick="openKycStatusFromHeader()" aria-label="Verification status" style="display:none"></button>
+        <!-- G1: shown only for a guest (local identity, no account). Hidden
+             once signed in / enrolled, and always hidden under APP_EMBED via
+             .app-header's display:none rule. -->
+        <button type="button" id="guest-chip" class="hdr-chip" onclick="openSignInSheet()" style="display:none">Guest · Sign in</button>
         <div id="status-pill" class="status-pill pill-routing" role="status">Connecting</div>
         <button type="button" id="btn-profile" class="hdr-avatar" aria-label="Profile and settings" aria-haspopup="dialog">
           <span id="profile-initials" aria-hidden="true">?</span>
@@ -1106,6 +1110,17 @@ if (APP_EMBED) {
         </section>
       </div>
       <div id="sheet-status" class="sheet-toast" role="status" aria-live="polite"></div>
+    </dialog>
+
+    <!-- G2: sign-in sheet — dismissible, opened only when an action needs an
+         account. Content is built by openSignInSheet()/_renderSignInSheet()
+         below; cancel must leave everything exactly as it was. -->
+    <dialog id="signin-sheet" class="sheet" aria-labelledby="signin-sheet-title">
+      <div class="sheet-head">
+        <h2 id="signin-sheet-title">Sign in</h2>
+        <button type="button" id="btn-signin-sheet-close" class="sheet-close" aria-label="Close" onclick="closeSignInSheet()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div id="signin-sheet-body" class="sheet-body"></div>
     </dialog>
 
     <!-- International number — entry point for the buy-a-number flow.
@@ -10236,10 +10251,12 @@ async function openCallLink() {
 }
 
 function initFlow() {
-  // No identity yet: full-screen gate, nothing else starts (SIP UA, ws
-  // register, push, account calls all stay idle). Finishing the gate
-  // persists an identity and reloads into this same startup.
-  if (_needsOnboarding()) { _showOnboardingGate(); return; }
+  // G1: guest-first. Never a blocking screen for a missing identity — one is
+  // minted silently (no network, no prompt, words never shown) by
+  // _startGuestOrSignedInSession() below, which also registers presence
+  // with the signal server in the background so the dialer is usable the
+  // instant it's drawn. _needsOnboarding() stays used elsewhere (the few
+  // actions below that still gate on it never see it true after this).
 
   // Push-wake: opened by a notification tap (or the tab was merely
   // backgrounded and the SW postMessage'd us — see the 'wake_sip' listener
@@ -10299,20 +10316,58 @@ function initFlow() {
   const server  = localStorage.getItem('server_url') || 'wss://signal.opencall.space';
 
   if (claimed === 'true' && name && number) {
+    // Existing legacy signed-in user (the old "Claim my number" flow) —
+    // unchanged behavior, per G1's "existing signed-in users see no change".
     show('dialer');
     updateHeaderInfo(name, number);
     initSignalServer(server, name, number);
     initSipUA();
-  } else {
-    show('register');
-    // Pre-fill saved values into the form
-    const nameEl = document.getElementById('input-name');
-    const numEl  = document.getElementById('input-number');
-    const srvEl  = document.getElementById('input-server');
-    if (nameEl && name)   nameEl.value = name;
-    if (numEl  && number) numEl.value  = number;
-    if (srvEl  && server) srvEl.value  = server;
+    return;
   }
+
+  // G1: everyone else — a brand-new guest, or a vault-enrolled user who
+  // never went through the legacy claim form (its localStorage flags are
+  // independent of ocp_vault_enrolled) — lands straight on the dialer.
+  show('dialer');
+  _startGuestOrSignedInSession(server);
+}
+
+// G1: ensures an identity exists (creating one silently if this is the very
+// first open — no network, no prompt, the 12 words are never shown here),
+// then registers presence with the signal server so free OCP-to-OCP calls,
+// @handle calls and incoming calls work immediately, all in the background
+// — the dialer itself is already visible by the time this runs.
+async function _startGuestOrSignedInSession(server) {
+  if (!myIdentity) myIdentity = await getOrCreateIdentity();
+  if (!myIdentity) myIdentity = await createIdentity();
+  if (!localStorage.getItem(OCP_KEY_STORAGE)) await saveIdentity(myIdentity);
+
+  const vaultEnrolled = localStorage.getItem('ocp_vault_enrolled') === '1';
+  const vaultUsername = localStorage.getItem('ocp_vault_username');
+  const displayName   = (vaultEnrolled && vaultUsername) ? vaultUsername : 'Guest';
+  updateHeaderInfo(displayName, null);
+  const chip = document.getElementById('guest-chip');
+  if (chip) chip.style.display = vaultEnrolled ? 'none' : '';
+
+  initSipUA(); // no-ops cleanly without SIP creds — nothing to do for a guest
+  await initSignalServer(server, displayName, _guestPresenceNumber());
+}
+
+// The signal server's 'register' message requires a non-empty `number`
+// (server.js's `if (!number) return error`) but never validates it looks
+// like a phone number (normalizeNumber only strips separators and adds a
+// leading '+'). A guest/vault-enrolled user without a purchased DID still
+// needs some value here to register presence — this placeholder is derived
+// from the identity, never shown anywhere in the UI, and starts with '+0'
+// (no country uses dialing code 0), so it can't collide with or be mistaken
+// for a real number. No server change needed or made.
+function _guestPresenceNumber() {
+  if (!myIdentity) return '+0guest';
+  let n = localStorage.getItem('_ocp_guest_num');
+  if (n) return n;
+  n = '+0' + myIdentity.ocp_address.replace(/[^0-9a-f]/gi, '').slice(0, 12);
+  localStorage.setItem('_ocp_guest_num', n);
+  return n;
 }
 
 // ── overlay helpers ────────────────────────────────────────
