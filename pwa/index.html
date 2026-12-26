@@ -895,6 +895,18 @@ input::placeholder { color: var(--text-muted); }
 .home-view h2 { font-family:var(--font-brand); font-size:var(--fs-4); margin:var(--sp-5) 0 var(--sp-4); color:var(--ui-text); }
 .home-panel { margin:0 0 var(--sp-3); padding:var(--sp-4); border:1px solid var(--ui-divider); border-radius:var(--r-2); }
 .home-panel p { margin:0 0 var(--sp-2); font-size:var(--fs-2); word-break:break-word; }
+/* Android app: a slim pill, deliberately unlike the cards */
+.app-chip { display:flex; align-items:center; gap:var(--sp-2); min-height:52px; box-sizing:border-box; margin:0 0 var(--sp-3);
+  padding:6px 6px 6px 14px; border:1px solid var(--ui-accent); border-radius:999px; background:var(--ui-bg); font-family:var(--font-body); }
+.app-chip-icon { flex:none; color:var(--ui-accent); animation:app-chip-glow 3s ease-in-out infinite; }
+@keyframes app-chip-glow { 50% { filter:drop-shadow(0 0 6px var(--ui-accent)); } }
+@media (prefers-reduced-motion: reduce) { .app-chip-icon { animation:none; } }
+.app-chip-text { flex:1; min-width:0; font-size:12px; line-height:1.25; color:var(--ui-text); }
+.app-chip-text small { display:block; font-size:10px; color:var(--ui-text-muted); }
+.app-chip-soon { flex:none; padding-right:var(--sp-2); font-size:12px; color:var(--ui-text-muted); }
+.app-chip-btn { flex:none; display:inline-flex; align-items:center; min-height:40px; padding:0 12px; border-radius:999px;
+  background:var(--ui-accent); color:var(--ui-accent-ink); font-size:12px; font-weight:700; text-decoration:none; }
+.app-chip [hidden] { display:none; }
 .home-trust { text-align:center; font-size:var(--fs-1); color:var(--ui-text-muted); margin:var(--sp-5) 0; }
 .home-sec { margin:var(--sp-6) 0 0; font-family:var(--font-body); }
 .home-sec h2 { font-size:var(--fs-4); margin:0 0 var(--sp-3); color:var(--ui-text); }
@@ -935,6 +947,7 @@ html.app-embed #dialer-identity-card,
 html.app-embed #find-peer-card,
 html.app-embed .status-footer,
 html.app-embed #home-screen { display: none !important; }
+html.app-embed #menu-app-item { display: none !important; }
 </style>
 <link rel="stylesheet" href="ui.css">
 </head>
@@ -1109,6 +1122,12 @@ if (APP_EMBED) {
         <p id="home-ocp-msg" role="alert"></p>
       </div>
       </div>
+      <div id="app-chip" class="app-chip">
+        <svg class="app-chip-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><path d="M11 18h2"/></svg>
+        <div class="app-chip-text"><span>Android app: call nearby phones with no internet</span><small id="app-chip-meta">Android only</small></div>
+        <span id="app-chip-soon" class="app-chip-soon">Coming soon</span>
+        <a id="app-chip-get" class="app-chip-btn" rel="noopener" hidden>Get the app</a>
+      </div>
       <p class="home-trust">Private by default · Free between OpenCall users</p>
 
       <div class="home-sec">
@@ -1206,6 +1225,7 @@ if (APP_EMBED) {
           <button type="button" class="sheet-item" onclick="closeProfileSheet();openCallLink()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></svg><span class="sheet-item-t">Call link</span><span id="link-badge" class="badge" style="display:none"></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
           <button type="button" class="sheet-item" onclick="closeProfileSheet();openProfileSettings()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span class="sheet-item-t">Profile</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
           <button type="button" class="sheet-item" onclick="closeProfileSheet();backupIdentity()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span class="sheet-item-t">Back up</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
+          <button type="button" id="menu-app-item" class="sheet-item" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><path d="M11 18h2"/></svg><span class="sheet-item-t">Android app</span><span id="menu-app-state" class="sheet-hint">Coming soon</span></button>
           <!-- G5: exactly one of these two is shown, toggled by _refreshAccountMenu() whenever the sheet opens. -->
           <button type="button" id="menu-signin-item" class="sheet-item" onclick="closeProfileSheet();openSignInSheet('')" style="display:none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg><span class="sheet-item-t">Sign in</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
           <button type="button" id="menu-signout-item" class="sheet-item" onclick="closeProfileSheet();doSignOut()" style="display:none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg><span id="menu-signout-label" class="sheet-item-t">Sign out</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
@@ -10610,6 +10630,34 @@ function hideHome() {
   _stopHero();
 }
 
+// ── Android app (chip and menu entry) ───────────────────────
+// APP_INFO is a copy of /app/version.json: node scripts/sync-app-info.js
+const APP_INFO = {"available":false,"versionCode":1,"versionName":"1.0.0","url":"","sha256":"","sizeBytes":0};
+
+// The download is offered only for a published release in our own repository.
+function _androidState(info) {
+  const url = String(info?.url || '');
+  if (info?.available !== true || !url.startsWith('https://github.com/Rj8005/')) return { available: false };
+  const mb = info.sizeBytes > 0 ? (info.sizeBytes / 1048576).toFixed(1) + ' MB' : '';
+  return { available: true, url, detail: [info.versionName ? 'v' + info.versionName : '', mb].filter(Boolean).join(' · ') };
+}
+
+function _renderAndroidApp(info) {
+  if (APP_EMBED) return;
+  const s = _androidState(info);
+  if (!s.available) return;   // the markup already says "Coming soon" and links nowhere
+  const get = document.getElementById('app-chip-get');
+  if (get) { get.href = s.url; get.hidden = false; }
+  const soon = document.getElementById('app-chip-soon');
+  if (soon) soon.hidden = true;
+  const meta = document.getElementById('app-chip-meta');
+  if (meta && s.detail) meta.textContent = 'Android only · ' + s.detail;
+  const item = document.getElementById('menu-app-item');
+  if (item) { item.disabled = false; item.onclick = () => { location.href = s.url; }; }
+  const state = document.getElementById('menu-app-state');
+  if (state) state.textContent = s.detail || 'Get the app';
+}
+
 // ── home: back navigation ───────────────────────────────────
 // One extra history entry exists only while a screen opened from a home card is
 // up, or a call is ringing or active. Leaving consumes it, so the next back
@@ -11100,6 +11148,7 @@ window.addEventListener('beforeunload', e => {
   if (!APP_EMBED && _inCall()) { e.preventDefault(); e.returnValue = ''; }
 });
 
+_renderAndroidApp(APP_INFO);
 initFlow();
 
 function setConnectionStatus(state) {

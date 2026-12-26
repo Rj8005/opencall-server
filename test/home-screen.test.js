@@ -312,5 +312,5 @@ test('H10: honest copy — required statements present, no overclaiming', () => 
   assert.ok(home.includes('href="/privacy"') && home.includes('href="/terms"'));
   const tiles = home.slice(home.indexOf('class="home-grid"'), home.indexOf('</ul>', home.indexOf('class="home-grid"'))).match(/<li>/g);
   assert.ok(tiles.length >= 4 && tiles.length <= 6);
-  assert.doesNotMatch(home, /anonym|unhack|military|untraceable|offline|\bmesh\b|\bAPK\b|Android app/i);
+  assert.doesNotMatch(home, /anonym|unhack|military|untraceable|\boffline\b|\bmesh\b|\bAPK\b|iPhone/i);
 });

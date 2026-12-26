@@ -76,6 +76,9 @@ self.addEventListener('fetch', event => {
 
   if (req.method !== 'GET') return;
 
+  // The app's published version must never come from the cache.
+  if (url.includes('/app/version.json')) return;
+
   // Never intercept API calls — straight to network
   if (url.includes('onrender.com') ||
       url.includes('textbelt.com') ||

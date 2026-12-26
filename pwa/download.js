@@ -1,16 +1,19 @@
-/* Fills /download from /app/version.json. Nothing is shown as downloadable until a url is published. */
+/* Fills /download from /app/version.json. Nothing is shown as downloadable until it says available. */
 (function () {
   'use strict';
-  var link = document.getElementById('dl-link'), ver = document.getElementById('dl-version'),
-      sha = document.getElementById('dl-sha'), st = document.getElementById('dl-status');
+  function $(id) { return document.getElementById(id); }
+  var st = $('dl-status');
   fetch('/app/version.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
-    if (v && v.versionName) ver.textContent = v.versionName + ' (code ' + v.versionCode + ')';
-    if (v && /^https:\/\//.test(v.url || '')) {
-      link.href = v.url; link.textContent = 'Download the APK'; link.removeAttribute('aria-disabled');
-      if (v.sha256) sha.textContent = v.sha256;
-      st.textContent = '';
-    } else {
-      st.textContent = 'The Android app is not published yet. Please check back soon.';
+    var url = String((v && v.url) || '');
+    if (!v || v.available !== true || url.indexOf('https://github.com/Rj8005/') !== 0) {
+      st.textContent = 'Coming soon. The Android app is not published yet.';
+      return;
     }
+    var mb = v.sizeBytes > 0 ? ', ' + (v.sizeBytes / 1048576).toFixed(1) + ' MB' : '';
+    if (v.versionName) { $('dl-version').textContent = v.versionName + ' (code ' + v.versionCode + ')' + mb; $('dl-version-row').hidden = false; }
+    if (v.sha256) { $('dl-sha').textContent = v.sha256; $('dl-sha-row').hidden = false; }
+    $('dl-link').href = url;
+    $('dl-link').hidden = false;
+    st.textContent = '';
   }).catch(function () { st.textContent = 'Could not check the latest version. Please try again later.'; });
 })();
