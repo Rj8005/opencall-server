@@ -224,3 +224,16 @@ test('H6: app=1 never shows the home screen and never sets the flag', () => {
   assert.ok(SRC.includes('html.app-embed #home-screen { display: none !important; }'));
   assert.doesNotMatch(SRC.slice(SRC.indexOf('window.ocpDial = function'), SRC.indexOf('function _normalizeE164')), /showHome|home-/);
 });
+
+// ── H7 ──────────────────────────────────────────────────────
+test('H7: the home markup and styles load nothing — no images, links, fonts or other origins', () => {
+  const markup = SRC.slice(SRC.indexOf('<section id="home-screen"'), SRC.indexOf('</section>', SRC.indexOf('<section id="home-screen"')));
+  const css = SRC.slice(SRC.indexOf('/* ── home screen'), SRC.indexOf('</style>', SRC.indexOf('/* ── home screen')));
+  for (const part of [markup, css]) {
+    assert.ok(part.length > 100);
+    assert.doesNotMatch(part, /https?:|<img|<script|<link|<iframe|url\(|@import|@font-face/i);
+  }
+  for (const fn of ['showHome', 'hideHome', 'homePhone', 'homeShowOcp', '_hasActed', '_markFirstAction']) {
+    assert.doesNotMatch(extractFunction(fn), /fetch|wsSend|WebSocket|sendBeacon|analytics|Image\(/i, fn);
+  }
+});
