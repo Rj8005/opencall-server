@@ -7869,8 +7869,16 @@ async function doCall() {
       return;
     }
   }
-  // IDT-DIALOUT STEP 2: not on OCP — dial via JsSIP/Kamailio → IDT carrier
+  // IDT-DIALOUT STEP 2: not on OCP — dial via JsSIP/Kamailio → IDT carrier.
+  // G2: a guest needs an account to call a real phone number — the free-
+  // first OCP lookup above already failed, so ask now, inline; the dialed
+  // number is untouched either way (cancel resumes exactly this screen).
   if (USE_IDT_DIALOUT) {
+    if (!APP_EMBED && _isGuest()) {
+      showDialHint('Sign in to continue', false);
+      const ok = await openSignInSheet('Create a free account to call phone numbers');
+      if (!ok) { showDialHint('Enter a number to call', false); return; }
+    }
     callWith = to;
     currentDialedNumber = to;
     showCallingScreen(to);
@@ -9873,6 +9881,113 @@ function _maybeShowEnrollCard() {
   main.insertBefore(card, main.firstChild);   // directly under the header
 }
 
+// ── G2: sign-in sheet (dismissible, not a page) ─────────────
+// Opened only when an action needs an account. Resolves true on success
+// (the caller resumes what it was attempting) or false on cancel/close
+// (the caller must leave everything exactly as it was — nothing lost).
+let _signInResolve = null;
+function _isGuest() { try { return localStorage.getItem('ocp_vault_enrolled') !== '1'; } catch (e) { return true; } }
+
+function openSignInSheet(reason) {
+  return new Promise(resolve => {
+    _signInResolve = resolve;
+    _renderSignInWelcome(reason || '');
+    const dlg = document.getElementById('signin-sheet');
+    if (!dlg) { resolve(false); return; }
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+  });
+}
+function closeSignInSheet(result) {
+  const dlg = document.getElementById('signin-sheet');
+  if (dlg) { if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open'); }
+  const r = _signInResolve; _signInResolve = null;
+  if (r) r(result === true);
+}
+
+function _sheetClear() {
+  const body = document.getElementById('signin-sheet-body');
+  if (body) body.textContent = '';
+  return body;
+}
+
+function _renderSignInWelcome(reason) {
+  const body = _sheetClear();
+  if (!body) return;
+  if (reason) _onbText(body, reason, _ONB.P);
+  _onbButton(body, 'Create account', _ONB.BTN, () => _sheetCreateAccount(reason));
+  _onbButton(body, 'Sign in', _ONB.BTN2, () => _sheetSignIn(reason));
+  _onbButton(body, 'Cancel', _ONB.LINK, () => closeSignInSheet(false));
+}
+
+// Creates an account for the EXISTING local identity (same ocp: address —
+// nothing migrates, per G3). No 12-word reveal here: the vault copy this
+// makes is itself a recovery path (sign in from any device with the
+// username/password), same as _enrollExistingIdentity()'s existing flow.
+function _sheetCreateAccount(reason) {
+  _usernameStep({ wrap: _sheetClear() }, 'Pick a username', 'This becomes your @handle.', username => {
+    _passwordStep({ wrap: _sheetClear() }, username, 'Choose a password', async password => {
+      const busy = _sheetClear();
+      _onbText(busy, 'Creating account…', _ONB.P);
+      try {
+        if (!myIdentity) myIdentity = await getOrCreateIdentity();
+        const acct = await _acct();
+        await acct.vaultCreate(myIdentity, username, password);
+      } catch (e) {
+        const body = _sheetClear();
+        _onbText(body, _profileErrorMessage(e), _ONB.ERR);
+        _onbButton(body, e && e.code === 'username_taken' ? 'Pick another username' : 'Try again', _ONB.BTN, () => _sheetCreateAccount(reason));
+        _onbButton(body, 'Cancel', _ONB.LINK, () => closeSignInSheet(false));
+        return;
+      }
+      localStorage.setItem('ocp_vault_enrolled', '1');
+      localStorage.setItem('ocp_vault_username', username);
+      localStorage.setItem('ocp_backed_up', 'true');
+      _sipSyncPushLocal();
+      updateHeaderInfo(username, null);
+      const chip = document.getElementById('guest-chip');
+      if (chip) chip.style.display = 'none';
+      _hideEnrollCard();
+      closeSignInSheet(true);
+    }, () => _renderSignInWelcome(reason));
+  }, () => _renderSignInWelcome(reason));
+}
+
+function _sheetSignIn(reason) {
+  const body = _sheetClear();
+  if (!body) return;
+  _onbText(body, 'Use your username and password, or restore another way.', _ONB.P);
+  const u = _onbInput(body, 'username', 'text', { autocomplete: 'username' });
+  const p = _onbInput(body, 'Password', 'password', { autocomplete: 'current-password' });
+  const err = _onbText(body, '', _ONB.ERR);
+  const go = _onbButton(body, 'Sign in', _ONB.BTN, async () => {
+    const name = normalizeUsernameLocal(u.value);
+    if (!name || !p.value) { err.textContent = 'Enter your username and password.'; return; }
+    go.disabled = true; go.textContent = 'Signing in…';
+    try {
+      const acct = await _acct();
+      const out = await acct.vaultLogin(name, p.value);
+      p.value = '';
+      myIdentity = out.identity;
+      await saveIdentity(myIdentity);
+      _clearAccountState();
+      localStorage.setItem('ocp_vault_enrolled', '1');
+      localStorage.setItem('ocp_vault_username', out.username);
+      localStorage.setItem('ocp_backed_up', 'true');
+      updateHeaderInfo(out.username, null);
+      const chip = document.getElementById('guest-chip');
+      if (chip) chip.style.display = 'none';
+      _hideEnrollCard();
+      closeSignInSheet(true);
+    } catch (e) {
+      go.disabled = false; go.textContent = 'Sign in';
+      err.textContent = 'Wrong username or password.';
+    }
+  });
+  _onbButton(body, 'Restore with 12 words', _ONB.BTN2, () => { closeSignInSheet(false); _restoreFromPhraseAndReload(); });
+  _onbButton(body, 'Restore with Google', _ONB.BTN2, () => { closeSignInSheet(false); _restoreIdentityWithGoogle(); });
+  _onbButton(body, 'Back', _ONB.LINK, () => _renderSignInWelcome(reason));
+}
+
 // Settings → Profile: enroll if not enrolled, otherwise change password.
 function openProfileSettings() {
   if (_needsOnboarding()) return _showOnboardingGate();
@@ -11465,6 +11580,15 @@ loadThreadsStore();
     short.textContent = t.length > 26 ? t.slice(0, 14) + '…' + t.slice(-8) : t;
   }
   if (full && short) { mid(); new MutationObserver(mid).observe(full, { childList: true, characterData: true, subtree: true }); }
+})();
+
+// G2: sign-in sheet wiring — backdrop tap and Esc both resolve the open
+// promise with false (cancel), same contract as a Cancel button tap.
+(function () {
+  var dlg = document.getElementById('signin-sheet');
+  if (!dlg) return;
+  dlg.addEventListener('click', function (e) { if (e.target === dlg) closeSignInSheet(false); });
+  dlg.addEventListener('close', function () { closeSignInSheet(false); });
 
   // The toast sits below a modal dialog's top layer, so mirror messages into the sheet while it is open.
   var baseToast = window.toast;
