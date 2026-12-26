@@ -1093,6 +1093,9 @@ if (APP_EMBED) {
           <button type="button" class="sheet-item" onclick="closeProfileSheet();openCallLink()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></svg><span class="sheet-item-t">Call link</span><span id="link-badge" class="badge" style="display:none"></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
           <button type="button" class="sheet-item" onclick="closeProfileSheet();openProfileSettings()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span class="sheet-item-t">Profile</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
           <button type="button" class="sheet-item" onclick="closeProfileSheet();backupIdentity()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span class="sheet-item-t">Back up</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
+          <!-- G5: exactly one of these two is shown, toggled by _refreshAccountMenu() whenever the sheet opens. -->
+          <button type="button" id="menu-signin-item" class="sheet-item" onclick="closeProfileSheet();openSignInSheet('')" style="display:none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg><span class="sheet-item-t">Sign in</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
+          <button type="button" id="menu-signout-item" class="sheet-item" onclick="closeProfileSheet();doSignOut()" style="display:none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg><span id="menu-signout-label" class="sheet-item-t">Sign out</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
         </nav>
 
         <!-- Find / add by handle or OCP code -->
@@ -9988,6 +9991,43 @@ function _sheetSignIn(reason) {
   _onbButton(body, 'Back', _ONB.LINK, () => _renderSignInWelcome(reason));
 }
 
+// G5: toggles the profile sheet's Sign in / Sign out items — exactly one
+// is shown, matching the current guest/signed-in state. Called each time
+// the sheet opens, since state can change while it's closed.
+function _refreshAccountMenu() {
+  const guest = _isGuest();
+  const signin = document.getElementById('menu-signin-item');
+  const signout = document.getElementById('menu-signout-item');
+  const signoutLabel = document.getElementById('menu-signout-label');
+  if (signin) signin.style.display = guest ? '' : 'none';
+  if (signout) signout.style.display = '';
+  if (signoutLabel) signoutLabel.textContent = guest ? 'Remove this device identity' : 'Sign out';
+}
+
+// G5: for a signed-in (vault-enrolled) user this just clears the local
+// session — the account is still reachable by signing back in. For a
+// guest there is no server-side copy of the identity at all, so this
+// deletes it permanently unless it was already backed up; confirm with
+// an explicit warning either way.
+function doSignOut() {
+  const guest = _isGuest();
+  const msg = guest
+    ? (localStorage.getItem('ocp_backed_up') === 'true'
+        ? 'Remove this identity from this device? You backed it up, so you can restore it with your 12 words or Google backup.'
+        : 'Remove this identity from this device? It has not been backed up — this cannot be undone and you will lose it for good.')
+    : 'Sign out of this device? You can sign back in with your username and password.';
+  if (!confirm(msg)) return;
+  if (ws) { try { ws.close(); } catch (e) {} }
+  localStorage.removeItem(OCP_KEY_STORAGE);
+  localStorage.removeItem('ocp_vault_enrolled');
+  localStorage.removeItem('ocp_vault_username');
+  _clearAccountState();
+  localStorage.removeItem('ocp_backed_up');
+  localStorage.removeItem('_ocp_guest_num');
+  myIdentity = null;
+  location.reload();
+}
+
 // Settings → Profile: enroll if not enrolled, otherwise change password.
 function openProfileSettings() {
   if (_needsOnboarding()) return _showOnboardingGate();
@@ -11560,6 +11600,7 @@ loadThreadsStore();
   function open() {
     if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
     var first = dlg.querySelector('#btn-sheet-close'); if (first) first.focus();
+    if (typeof _refreshAccountMenu === 'function') _refreshAccountMenu();
   }
   function close() {
     if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open');
