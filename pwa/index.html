@@ -869,6 +869,23 @@ input::placeholder { color: var(--text-muted); }
 }
 .qr-btn:hover { background:rgba(200,245,90,.16); }
 
+/* ── home screen (first-time guests) ─────────────────────────
+   Shown by showHome(): #screen-dialer.home-on swaps the dialer for the
+   action cards. Dialogs stay in <main>, so the sheets keep working. */
+#screen-dialer.home-on #dialer-main > :not(dialog):not(#home-screen),
+#screen-dialer.home-on #guest-chip,
+#screen-dialer.home-on #header-balance-chip,
+#screen-dialer.home-on #header-kyc-badge,
+#screen-dialer.home-on #status-pill { display:none !important; }
+#home-signin { display:none; }
+#screen-dialer.home-on:not(.signed-in) #home-signin { display:inline-block; }
+#home-screen h1 { font-family:var(--font-brand); font-size:var(--fs-6); line-height:1.2; margin:var(--sp-6) 0 var(--sp-5); text-align:center; color:var(--ui-text); }
+.home-card { display:block; width:100%; text-align:left; min-height:72px; margin:0 0 var(--sp-3); padding:var(--sp-4);
+  background:var(--ui-surface); border:1px solid var(--ui-border); border-radius:var(--r-2); color:var(--ui-text); cursor:pointer; font-family:var(--font-body); }
+.home-card strong { display:block; font-size:var(--fs-4); }
+.home-card span { display:block; font-size:var(--fs-1); color:var(--ui-text-muted); margin-top:var(--sp-1); }
+.home-trust { text-align:center; font-size:var(--fs-1); color:var(--ui-text-muted); margin:var(--sp-5) 0; }
+
 /* ── app-embed mode ──────────────────────────────────────────────
    Set by the tiny inline script at the top of <body> when the page is
    loaded with ?app=1 (the native OpenCall Android app's Tab 1 WebView —
@@ -1030,10 +1047,27 @@ if (APP_EMBED) {
         <button type="button" id="btn-profile" class="hdr-avatar" aria-label="Profile and settings" aria-haspopup="dialog">
           <span id="profile-initials" aria-hidden="true">?</span>
         </button>
+        <button type="button" id="home-signin" class="link-btn" onclick="homeSignIn()">Sign in</button>
       </div>
     </header>
 
     <main id="dialer-main" tabindex="-1">
+    <section id="home-screen" aria-labelledby="home-title" hidden>
+      <h1 id="home-title">Call anyone. No account needed.</h1>
+      <button type="button" class="home-card" id="home-card-phone">
+        <strong>Call a phone number</strong>
+        <span>Paid call. You are asked to sign in only when you dial.</span>
+      </button>
+      <button type="button" class="home-card" id="home-card-link">
+        <strong>Create a call link</strong>
+        <span>Share it so people can call you from a browser.</span>
+      </button>
+      <button type="button" class="home-card" id="home-card-ocp">
+        <strong>Call an OpenCall ID</strong>
+        <span>Free call to an ocp: address or @handle.</span>
+      </button>
+      <p class="home-trust">Private by default · Free between OpenCall users</p>
+    </section>
     <input type="tel" id="inp-dial" class="sr-only" inputmode="tel" autocomplete="off" aria-label="Number to call" aria-describedby="dial-hint">
     <span style="display:none" id="lbl-mynum"></span>
     <span style="display:none" id="lbl-ocpaddr"></span>
@@ -9131,6 +9165,7 @@ async function _sendRegister(challenge, number, name) {
 // ── keyboard ───────────────────────────────────────────────
 document.addEventListener('keydown', e => {
   if (document.getElementById('screen-dialer').style.display === 'none') return;
+  if (document.getElementById('screen-dialer').classList.contains('home-on')) return;
   // Let a focused button/link/field (or an open dialog) handle its own keys:
   // otherwise Enter on a keypad button would press the key AND start a call.
   const t = e.target;
@@ -10458,6 +10493,30 @@ async function openCallLink() {
   _setLinkBadge(0 + data.callbacks.filter(c => !c.read).length + data.missed.filter(m => !m.read).length);
 }
 
+// ── home screen ─────────────────────────────────────────────
+// Action cards for a first-time guest. Pure DOM: showing it makes no request.
+function showHome() {
+  if (APP_EMBED) return;
+  const screen = document.getElementById('screen-dialer');
+  const home = document.getElementById('home-screen');
+  if (!screen || !home) return;
+  screen.classList.add('home-on');
+  screen.classList.toggle('signed-in', !_isGuest());
+  home.hidden = false;
+}
+
+function hideHome() {
+  const screen = document.getElementById('screen-dialer');
+  const home = document.getElementById('home-screen');
+  if (screen) screen.classList.remove('home-on');
+  if (home) home.hidden = true;
+}
+
+// Cancel leaves the home screen exactly as it was; success goes to the dialer.
+async function homeSignIn() {
+  if (await openSignInSheet('')) hideHome();
+}
+
 function initFlow() {
   // G1: guest-first. Never a blocking screen for a missing identity — one is
   // minted silently (no network, no prompt, words never shown) by
@@ -10537,6 +10596,7 @@ function initFlow() {
   // never went through the legacy claim form (its localStorage flags are
   // independent of ocp_vault_enrolled) — lands straight on the dialer.
   show('dialer');
+  if (_isGuest()) showHome();
   _startGuestOrSignedInSession(server);
 }
 

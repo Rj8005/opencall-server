@@ -53,6 +53,8 @@ function makeSandbox(opts) {
     APP_EMBED: false,
     myIdentity: opts.myIdentity || null,
     loadContacts() {}, renderContacts() {},
+    _isGuest: () => store['ocp_vault_enrolled'] !== '1',
+    showHome: () => {},
     OcpUx: { isE164: () => true },
     show: (id) => calls.show.push(id),
     updateHeaderInfo() {},
