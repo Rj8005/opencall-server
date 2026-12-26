@@ -884,6 +884,8 @@ input::placeholder { color: var(--text-muted); }
   background:var(--ui-surface); border:1px solid var(--ui-border); border-radius:var(--r-2); color:var(--ui-text); cursor:pointer; font-family:var(--font-body); }
 .home-card strong { display:block; font-size:var(--fs-4); }
 .home-card span { display:block; font-size:var(--fs-1); color:var(--ui-text-muted); margin-top:var(--sp-1); }
+.home-panel { margin:0 0 var(--sp-3); padding:var(--sp-4); border:1px solid var(--ui-divider); border-radius:var(--r-2); }
+.home-panel p { margin:0 0 var(--sp-2); font-size:var(--fs-2); word-break:break-word; }
 .home-trust { text-align:center; font-size:var(--fs-1); color:var(--ui-text-muted); margin:var(--sp-5) 0; }
 
 /* ── app-embed mode ──────────────────────────────────────────────
@@ -1058,10 +1060,11 @@ if (APP_EMBED) {
         <strong>Call a phone number</strong>
         <span>Paid call. You are asked to sign in only when you dial.</span>
       </button>
-      <button type="button" class="home-card" id="home-card-link">
+      <button type="button" class="home-card" id="home-card-link" onclick="homeCreateLink()">
         <strong>Create a call link</strong>
         <span>Share it so people can call you from a browser.</span>
       </button>
+      <div id="home-link-panel" class="home-panel" role="status" aria-live="polite" hidden></div>
       <button type="button" class="home-card" id="home-card-ocp">
         <strong>Call an OpenCall ID</strong>
         <span>Free call to an ocp: address or @handle.</span>
@@ -6015,6 +6018,7 @@ async function onMessage(msg) {
   switch(msg.type) {
 
     case 'registered':
+      if (ws) ws._ocpRegistered = true;
       LOG.ocp('✅ Registered with signal server', msg);
       document.getElementById('lbl-mynum').textContent = msg.number;
       if (myIdentity) {
@@ -6880,6 +6884,8 @@ async function onMessage(msg) {
       break;
     }
     case 'handle_claimed': {
+      // The home screen's link handle stays separate from a chosen @handle.
+      if (_linkClaim && msg.handle === _linkClaim.handle) { _linkClaim.done(true); break; }
       myHandle = msg.handle;
       localStorage.setItem('ocp_handle', msg.handle);
       _updateHandleDisplay();
@@ -6889,6 +6895,7 @@ async function onMessage(msg) {
       break;
     }
     case 'handle_taken': {
+      if (_linkClaim) { _linkClaim.done(false); break; }
       toast('Handle already taken — try another');
       const takenBtn = document.getElementById('btn-claim-handle');
       if (takenBtn) { takenBtn.disabled = false; takenBtn.textContent = 'Claim'; }
@@ -6896,6 +6903,7 @@ async function onMessage(msg) {
       break;
     }
     case 'handle_error': {
+      if (_linkClaim) { _linkClaim.done(false); break; }
       const reason = msg.reason || 'error';
       toast('Handle error: ' + reason.replace(/_/g, ' '));
       const errBtn = document.getElementById('btn-claim-handle');
@@ -10333,7 +10341,7 @@ async function openCallLink() {
     return;
   }
   status.remove();
-  const username = data.username || localStorage.getItem('ocp_vault_username') || '';
+  const username = localStorage.getItem('ocp_vault_username') || data.username || '';
   const s = data.settings || {};
   const url = location.origin + '/u/' + username;
 
@@ -10516,6 +10524,82 @@ function hideHome() {
 function homePhone() {
   hideHome();
   document.getElementById('dialer-main')?.focus();
+}
+
+// ── home: call link ─────────────────────────────────────────
+// A call link needs a claimed @handle, not an account: the signal server
+// takes 'claim_handle' from any registered identity, and /link/settings only
+// checks that a handle exists. Signed-in users get the full existing panel.
+let _linkClaim = null;   // {handle, done(ok)} while a claim_handle is in flight
+
+function _whenRegistered(ms = 10000) {
+  return new Promise((resolve, reject) => {
+    const end = Date.now() + ms;
+    (function check() {
+      if (ws && ws.readyState === 1 && ws._ocpRegistered) return resolve();
+      if (Date.now() >= end) return reject(new Error('offline'));
+      setTimeout(check, 150);
+    })();
+  });
+}
+
+async function _claimLinkHandle(handle) {
+  const sig = await _signRaw('claim:' + handle + ':' + myIdentity.ocp_address);
+  return new Promise(resolve => {
+    const timer = setTimeout(() => done(false), 8000);
+    const done = ok => { clearTimeout(timer); _linkClaim = null; resolve(ok); };
+    _linkClaim = { handle, done };
+    wsSend({ type: 'claim_handle', handle, sig });
+  });
+}
+
+// Returns the public /u/<handle> URL, switching the link on if it is off.
+async function _guestCallLink() {
+  await _whenRegistered();
+  const data = await _linkInbox(myIdentity);
+  let username = data.username;
+  if (!username) {
+    // Random, so it says nothing about the person. Reused on retry.
+    let handle = localStorage.getItem('ocp_link_handle');
+    for (let attempt = 0; attempt < 2 && !username; attempt++) {
+      if (!handle) handle = 'g_' + Array.from(crypto.getRandomValues(new Uint8Array(5)), b => b.toString(16).padStart(2, '0')).join('');
+      if (await _claimLinkHandle(handle)) username = handle;
+      else handle = null;
+    }
+    if (!username) throw new Error('claim_failed');
+    localStorage.setItem('ocp_link_handle', username);
+  }
+  const s = data.settings || {};
+  if (!s.enabled) {
+    await _linkSaveSettings(myIdentity, {
+      enabled: true, dnd: !!s.dnd, requireReason: !!s.requireReason,
+      greeting: s.greeting || '', hours: s.hours || null,
+      blocklist: (s.blocklist || []).map(b => b.h)
+    });
+  }
+  return location.origin + '/u/' + username;
+}
+
+async function homeCreateLink() {
+  if (!_isGuest()) return openCallLink();
+  const panel = document.getElementById('home-link-panel');
+  if (!panel || panel.busy) return;
+  panel.busy = true;
+  panel.hidden = false;
+  panel.textContent = '';
+  _onbText(panel, 'Creating your link…', ' ');
+  try {
+    const url = await _guestCallLink();
+    panel.textContent = '';
+    _onbText(panel, url, 'color:var(--ui-accent);');
+    _onbText(panel, 'Anyone can call you from this link without an account. Keep OpenCall open to receive the call.', ' ');
+    if (navigator.share) _onbButton(panel, 'Share', _ONB.BTN, () => navigator.share({ title: 'Call me on OpenCall', url }).catch(() => {}));
+    _onbButton(panel, 'Copy', _ONB.BTN2, () => _copyText(url, 'Link copied'));
+  } catch (e) {
+    panel.textContent = '';
+    _onbText(panel, 'Could not create your link. Check your connection and try again.', _ONB.ERR);
+  }
+  panel.busy = false;
 }
 
 // Cancel leaves the home screen exactly as it was; success goes to the dialer.

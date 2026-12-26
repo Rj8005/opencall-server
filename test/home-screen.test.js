@@ -95,3 +95,64 @@ test('H2: the phone card opens the dialer and asks for nothing', () => {
   assert.match(SRC, /id="home-card-phone" onclick="homePhone\(\)"/);
   assert.match(extractFunction('doCall'), /if \(!APP_EMBED && _isGuest\(\)\) \{[\s\S]*openSignInSheet\('Create a free account to call phone numbers'\)/);
 });
+
+// ── H3 ──────────────────────────────────────────────────────
+const LINK_FNS = ['_isGuest', '_whenRegistered', '_claimLinkHandle', '_guestCallLink', 'homeCreateLink'];
+
+function linkSandbox(opts) {
+  opts = opts || {};
+  const sent = [], saved = [], texts = [], buttons = [], opened = [];
+  const s = sandbox([], Object.assign({
+    setTimeout, clearTimeout, Uint8Array, Array, Promise,
+    crypto: { getRandomValues: a => a.fill(10) },
+    location: { origin: 'https://opencall.space' },
+    navigator: opts.navigator || {},
+    myIdentity: { ocp_address: 'ocp:' + 'ab'.repeat(32) },
+    ws: { readyState: 1, _ocpRegistered: true },
+    _signRaw: async () => 'sig',
+    _linkInbox: async () => ({ username: opts.username || null, settings: opts.settings || { enabled: false, blocklist: [] } }),
+    _linkSaveSettings: async (id, settings) => saved.push(settings),
+    _onbText: (p, t) => { texts.push(t); return {}; },
+    _onbButton: (p, label, style, fn) => { buttons.push({ label, fn }); return {}; },
+    _ONB: {}, _copyText: () => {},
+    openCallLink: () => opened.push('full'),
+    _showOnboardingGate: () => { throw new Error('no gate'); },
+    _enrollExistingIdentity: () => { throw new Error('no enrolment'); }
+  }, opts.extra));
+  s.run('let _linkClaim = null;');
+  for (const fn of LINK_FNS) s.run(extractFunction(fn));
+  s.box.wsSend = msg => { sent.push(msg); s.run('_linkClaim.done(true)'); };
+  return Object.assign(s, { sent, saved, texts, buttons, opened });
+}
+
+test('H3: a guest gets a link with no account — random handle claimed, link switched on', async () => {
+  const s = linkSandbox();
+  await s.run('homeCreateLink()');
+  assert.deepStrictEqual(s.sent.map(m => m.type), ['claim_handle']);
+  assert.match(s.sent[0].handle, /^g_[0-9a-f]{10}$/);
+  assert.strictEqual(s.saved[0].enabled, true);
+  assert.ok(s.texts.includes('https://opencall.space/u/' + s.sent[0].handle));
+  assert.ok(s.texts.some(t => /without an account/.test(t)));
+  assert.deepStrictEqual(s.buttons.map(b => b.label), ['Copy']);
+});
+
+test('H3: an existing handle is reused, an enabled link is not rewritten, Share shows when available', async () => {
+  const s = linkSandbox({ username: 'alice', settings: { enabled: true }, navigator: { share: async () => {} } });
+  await s.run('homeCreateLink()');
+  assert.strictEqual(s.sent.length, 0);
+  assert.strictEqual(s.saved.length, 0);
+  assert.ok(s.texts.includes('https://opencall.space/u/alice'));
+  assert.deepStrictEqual(s.buttons.map(b => b.label), ['Share', 'Copy']);
+});
+
+test('H3: a signed-in user gets the existing call-link panel', async () => {
+  const s = linkSandbox({ extra: {} });
+  s.box.localStorage.setItem('ocp_vault_enrolled', '1');
+  await s.run('homeCreateLink()');
+  assert.deepStrictEqual(s.opened, ['full']);
+  assert.strictEqual(s.sent.length, 0);
+});
+
+test('H3: the signed-in panel prefers the account username over an earlier guest link handle', () => {
+  assert.match(extractFunction('openCallLink'), /localStorage\.getItem\('ocp_vault_username'\) \|\| data\.username/);
+});
