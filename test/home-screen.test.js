@@ -32,6 +32,8 @@ function fakeEl() {
   };
 }
 
+const FIRST_ACTION_DECL = /const FIRST_ACTION_KEY = [^\n]*;/.exec(SRC)?.[0] || '';
+
 function sandbox(fns, extra) {
   const store = Object.assign({}, (extra && extra.storage) || {});
   const elements = {};
@@ -48,6 +50,7 @@ function sandbox(fns, extra) {
     WebSocket: function () { throw new Error('unexpected network call'); }
   }, extra);
   const ctx = vm.createContext(box);
+  vm.runInContext(FIRST_ACTION_DECL, ctx);
   for (const fn of fns) vm.runInContext(extractFunction(fn), ctx);
   const run = code => vm.runInContext(code, ctx);
   return { box, store, elements, run, el: id => box.document.getElementById(id) };
@@ -116,6 +119,7 @@ function linkSandbox(opts) {
     _onbButton: (p, label, style, fn) => { buttons.push({ label, fn }); return {}; },
     _ONB: {}, _copyText: () => {},
     openCallLink: () => opened.push('full'),
+    _markFirstAction: () => s.box.localStorage.setItem('ocp_first_action', '1'),
     _showOnboardingGate: () => { throw new Error('no gate'); },
     _enrollExistingIdentity: () => { throw new Error('no enrolment'); }
   }, opts.extra));
@@ -133,6 +137,7 @@ test('H3: a guest gets a link with no account — random handle claimed, link sw
   assert.strictEqual(s.saved[0].enabled, true);
   assert.ok(s.texts.includes('https://opencall.space/u/' + s.sent[0].handle));
   assert.ok(s.texts.some(t => /without an account/.test(t)));
+  assert.strictEqual(s.store.ocp_first_action, '1');
   assert.deepStrictEqual(s.buttons.map(b => b.label), ['Copy']);
 });
 
@@ -190,4 +195,22 @@ test('H4: invalid input shows an inline message and sends nothing', () => {
   s.dial('@alice');
   assert.match(s.msg(), /Still connecting/);
   assert.strictEqual(s.calls.length + s.lookups.length, 0);
+});
+
+// ── H5 ──────────────────────────────────────────────────────
+test('H5: the flag holds only "1", and placing a call sets it and leaves the home screen', () => {
+  const s = sandbox(['_hasActed', '_markFirstAction', 'showHome', 'hideHome', '_isGuest', 'showCallingScreen'], {
+    showActiveCallOverlay() {}, startRingback() {}
+  });
+  s.run('showHome()');
+  assert.strictEqual(s.run('_hasActed()'), false);
+  s.run('showCallingScreen("+919876543210")');
+  assert.deepStrictEqual(s.store, { ocp_first_action: '1' });
+  assert.ok(!homeOn(s));
+  assert.strictEqual(s.run('_hasActed()'), true);
+});
+
+test('H5: a free invite link counts, and the header menu has a Home entry', () => {
+  assert.match(SRC, /msg\.type === 'free_invite_ready'\) \{\n\s*_markFirstAction\(\);/);
+  assert.match(SRC, /id="menu-home-item"[^>]*onclick="closeProfileSheet\(\);showHome\(\)"/);
 });

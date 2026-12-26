@@ -1134,6 +1134,7 @@ if (APP_EMBED) {
         </section>
 
         <nav class="sheet-sec sheet-list" aria-label="Account">
+          <button type="button" id="menu-home-item" class="sheet-item" onclick="closeProfileSheet();showHome()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 11l9-8 9 8"/><path d="M5 10v11h14V10"/></svg><span class="sheet-item-t">Home</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
           <button type="button" class="sheet-item" onclick="closeProfileSheet();openCallLink()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></svg><span class="sheet-item-t">Call link</span><span id="link-badge" class="badge" style="display:none"></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
           <button type="button" class="sheet-item" onclick="closeProfileSheet();openProfileSettings()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span class="sheet-item-t">Profile</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
           <button type="button" class="sheet-item" onclick="closeProfileSheet();backupIdentity()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span class="sheet-item-t">Back up</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></button>
@@ -5854,6 +5855,8 @@ function showDialHint(msg, isError) {
   }, 3000);
 }
 function showCallingScreen(number) {
+  _markFirstAction();
+  hideHome();
   const hintEl = document.getElementById('dial-hint');
   if (hintEl) {
     hintEl.textContent = 'Calling ' + number + '...';
@@ -10598,6 +10601,7 @@ async function homeCreateLink() {
   _onbText(panel, 'Creating your link…', ' ');
   try {
     const url = await _guestCallLink();
+    _markFirstAction();
     panel.textContent = '';
     _onbText(panel, url, 'color:var(--ui-accent);');
     _onbText(panel, 'Anyone can call you from this link without an account. Keep OpenCall open to receive the call.', ' ');
@@ -10641,6 +10645,15 @@ function homeCallOcp() {
     _homeOcpMsg('Looking up ' + target.handle + '…');
     _resolveAndAct(target.handle, 'call');
   }
+}
+
+// ── home: skip rule ─────────────────────────────────────────
+// One flag, no personal data: has this browser placed a call or made a link?
+const FIRST_ACTION_KEY = 'ocp_first_action';
+function _hasActed() { try { return localStorage.getItem(FIRST_ACTION_KEY) === '1'; } catch (e) { return false; } }
+function _markFirstAction() {
+  if (APP_EMBED) return;
+  try { localStorage.setItem(FIRST_ACTION_KEY, '1'); } catch (e) {}
 }
 
 // Cancel leaves the home screen exactly as it was; success goes to the dialer.
@@ -10727,7 +10740,7 @@ function initFlow() {
   // never went through the legacy claim form (its localStorage flags are
   // independent of ocp_vault_enrolled) — lands straight on the dialer.
   show('dialer');
-  if (_isGuest()) showHome();
+  if (_isGuest() && !_hasActed()) showHome();
   _startGuestOrSignedInSession(server);
 }
 
@@ -12095,6 +12108,7 @@ loadThreadsStore();
 
   window._ffOn = function (msg) {
     if (msg.type === 'free_invite_ready') {
+      _markFirstAction();
       active = {
         number: (active && active.number) || number(), callId: msg.callId, link: msg.link,
         shareText: msg.shareText, shareOptions: msg.shareOptions,

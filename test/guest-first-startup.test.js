@@ -55,6 +55,7 @@ function makeSandbox(opts) {
     loadContacts() {}, renderContacts() {},
     _isGuest: () => store['ocp_vault_enrolled'] !== '1',
     showHome: () => {},
+    _hasActed: () => false,
     OcpUx: { isE164: () => true },
     show: (id) => calls.show.push(id),
     updateHeaderInfo() {},
