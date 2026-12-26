@@ -48,6 +48,7 @@ function sandbox(fns, extra) {
     document: { getElementById: id => (elements[id] = elements[id] || fakeEl()) },
     fetch: () => { throw new Error('unexpected network call'); },
     _scheduleHero() {}, _stopHero() {},   // the 3D backdrop has its own file of tests
+    _setCallPrivacy() {},   // call labels: call-labels.test.js
     _closeViews() {}, _syncNav() {}, _enterSub() {},   // back navigation: nav.test.js
     WebSocket: function () { throw new Error('unexpected network call'); }
   }, extra);

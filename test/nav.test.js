@@ -44,6 +44,7 @@ function app(opts) {
   const ctx = vm.createContext({
     APP_EMBED: !!opts.app, history, location: { hash: '' }, window: {}, queueMicrotask,
     document: { getElementById: el, querySelector: () => null },
+    _setCallPrivacy() {},
     _isGuest: () => true, _scheduleHero: () => log.scenes++, _stopHero: () => log.stops++
   });
   vm.runInContext('var _homeSub = null, _navPushed = false, _navIgnorePop = false;', ctx);

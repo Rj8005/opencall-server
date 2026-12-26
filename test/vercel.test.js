@@ -88,7 +88,8 @@ test('L15: public pages resolve, /refunds redirects to /refund, version.json is 
   const hdr = cfg.headers.find(x => x.source === '/app/version.json');
   assert.ok(hdr && hdr.headers.some(k => k.key === 'Cache-Control' && k.value === 'no-store'));
   const v = JSON.parse(fs.readFileSync(path.join(root, 'app', 'version.json'), 'utf8'));
-  assert.deepStrictEqual(Object.keys(v).sort(), ['available', 'sha256', 'sizeBytes', 'url', 'versionCode', 'versionName']);
+  assert.deepStrictEqual(Object.keys(v).filter(k => k !== 'minAndroid').sort(), ['available', 'sha256', 'sizeBytes', 'url', 'versionCode', 'versionName']);
+  if ('minAndroid' in v) assert.strictEqual(typeof v.minAndroid, 'string');
   if (v.available) {
     assert.ok(v.url.startsWith('https://github.com/Rj8005/'));
     assert.match(v.sha256, /^[0-9a-f]{64}$/i);

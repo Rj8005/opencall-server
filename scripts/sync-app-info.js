@@ -8,6 +8,8 @@ const path = require('path');
 
 const root = path.join(__dirname, '..', 'pwa');
 const info = JSON.parse(fs.readFileSync(path.join(root, 'app', 'version.json'), 'utf8'));
+// Optional: e.g. "8.0". /download shows the line only when it is set.
+if (info.minAndroid !== undefined && typeof info.minAndroid !== 'string') throw new Error('minAndroid must be a string');
 const file = path.join(root, 'index.html');
 const html = fs.readFileSync(file, 'utf8');
 const line = /^const APP_INFO = .*;(?=\r?$)/m;

@@ -50,8 +50,8 @@
 <div class="callout ok">
   <p>
     <strong>The short version.</strong> Your identity keys are generated on your
-    device and never sent to us. We cannot read your messages or listen to your
-    calls. We keep the minimum needed to route calls, bill you, and let you
+    device and stay there unless you back them up. We cannot read your messages or listen to
+    calls between OpenCall users; phone-number calls also pass through our phone-network providers. We keep the minimum needed to route calls, bill you, and let you
     recover your identity if you ask us to hold an encrypted backup.
   </p>
 </div>
@@ -101,7 +101,7 @@
 
 <h2>2. What we never collect</h2>
 <ul>
-  <li><strong>Your private key or recovery phrase.</strong> These are generated on your device and never transmitted.</li>
+  <li><strong>Your private key or recovery phrase.</strong> These are generated on your device and stay on it unless you back them up; backups are encrypted before they leave your device.</li>
   <li><strong>The content of your calls or messages.</strong> Calls between OpenCall users are encrypted in transit (WebRTC) and travel directly between devices wherever possible; phone-number calls travel over the phone network and are not end-to-end private. Offline mesh is a feature of the Android app only; its traffic never touches our servers.</li>
   <li><strong>Call audio.</strong> We do not record calls. Recording is disabled at our carriers.</li>
   <li><strong>Your card or bank details.</strong> These go directly to Razorpay or PayPal. We only receive a reference and a result.</li>

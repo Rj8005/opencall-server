@@ -414,7 +414,8 @@ body.video-mode #call-screen-ui {
 body.video-mode .caller-avatar,
 body.video-mode #caller-name-display,
 body.video-mode #call-route-info,
-body.video-mode #call-status-detail { display: none !important; }
+body.video-mode #call-status-detail,
+body.video-mode #call-privacy { display: none !important; }
 body.video-mode .call-timer {
   margin: 4px 0 12px; font-size: 28px;
   text-shadow: 0 1px 6px rgba(0,0,0,.85);
@@ -1423,7 +1424,8 @@ if (APP_EMBED) {
 
     <div class="caller-name" id="inc-name">Unknown</div>
     <div class="call-status-text" id="inc-num">+1...</div>
-    <div class="call-route-badge" style="margin:8px auto;">
+    <div class="call-status-text" id="inc-privacy"></div>
+    <div class="call-route-badge" id="inc-route" style="margin:8px auto;">
       via OCP network · free
     </div>
 
@@ -1467,7 +1469,8 @@ if (APP_EMBED) {
         <span id="caller-initial">?</span>
       </div>
       <div class="caller-name" id="caller-name-display">Connecting...</div>
-      <div class="call-status-text" id="call-status-detail">End-to-end encrypted</div>
+      <div class="call-status-text" id="call-status-detail">Connecting...</div>
+      <div class="call-status-text" id="call-privacy"></div>
       <div class="call-route-badge" id="call-route-info">via OCP network</div>
       <div class="call-timer" id="call-timer">0:00</div>
       <div class="call-btns">
@@ -1569,7 +1572,7 @@ if (APP_EMBED) {
       </button>
       <div id="missed-status"></div>
       <div class="missed-sub">
-        This call is completely free · End-to-end encrypted
+        This call is completely free · Encrypted
       </div>
     </div>
   </div>
@@ -5961,7 +5964,21 @@ function showDialHint(msg, isError) {
     el.style.color = '';
   }, 3000);
 }
-function showCallingScreen(number) {
+// What the call screens say about privacy. 'ocp' is an OpenCall-to-OpenCall or
+// call-link call; anything else is treated as a phone call, so a call of
+// unknown type is never described as encrypted.
+function _setCallPrivacy(kind) {
+  const ocp = kind === 'ocp';
+  for (const id of ['call-privacy', 'inc-privacy']) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = ocp ? 'Encrypted' : 'Phone network - not end-to-end private';
+  }
+  const route = document.getElementById('inc-route');
+  if (route) route.textContent = ocp ? 'via OCP network · free' : 'via phone network';
+}
+
+function showCallingScreen(number, kind) {
+  _setCallPrivacy(kind);
   _markFirstAction();
   hideHome();
   const hintEl = document.getElementById('dial-hint');
@@ -6213,6 +6230,7 @@ async function onMessage(msg) {
       document.getElementById('caller-name-display').textContent = msg.to;
       document.getElementById('caller-initial').textContent = (msg.to || '?')[0].toUpperCase();
       document.getElementById('call-route-info').textContent = msg.mode === 'relay' ? 'via relay' : 'via OCP network';
+      _setCallPrivacy(msg.mode === 'direct' ? 'ocp' : 'phone');
       showActiveCallOverlay();
       startRingback();
       break;
@@ -6221,7 +6239,8 @@ async function onMessage(msg) {
       stopRingback();
       stopRingtone();
       setConnectionStatus('calling');
-      document.getElementById('call-status-detail').textContent = 'End-to-end encrypted';
+      document.getElementById('call-status-detail').textContent = 'Connected';
+      _setCallPrivacy(callMode === 'relay' ? 'phone' : 'ocp');
       document.getElementById('caller-avatar').classList.remove('ringing');
       console.log('[DIAG] startTimer called via answered');
       startTimer();
@@ -6232,7 +6251,8 @@ async function onMessage(msg) {
       stopRingtone();
       stopRingback();
       setConnectionStatus('calling');
-      document.getElementById('call-status-detail').textContent = 'End-to-end encrypted';
+      document.getElementById('call-status-detail').textContent = 'Connected';
+      _setCallPrivacy(callMode === 'relay' ? 'phone' : 'ocp');
       // Guest callers are registered as 'link:<id>' — show their name instead.
       const _shownName = (pendingCall && pendingCall.guest) ? (pendingCall.fromName || 'Guest') : callWith;
       document.getElementById('caller-name-display').textContent = _shownName;
@@ -6251,7 +6271,7 @@ async function onMessage(msg) {
       callMode    = 'direct';
       _incomingCallType = 'ocp';
       if (msg.guest) _showGuestIncoming(msg);
-      else showIncomingOverlay(msg.fromName || 'Unknown', msg.from);
+      else showIncomingOverlay(msg.fromName || 'Unknown', msg.from, 'ocp');
       startRingtone();
       break;
 
@@ -6291,6 +6311,7 @@ async function onMessage(msg) {
       lastHandledCallId = cid;
       stopRingback();
       document.getElementById('call-status-detail').textContent = 'Share link to connect';
+      _setCallPrivacy('ocp');   // whoever opens the link joins over WebRTC
       document.getElementById('caller-name-display').textContent = msg.to;
       document.getElementById('caller-initial').textContent = (msg.to || '?')[0].toUpperCase();
       document.getElementById('call-route-info').textContent = 'Share the link below';
@@ -6321,6 +6342,7 @@ async function onMessage(msg) {
       // the registry entry the server set for this callee when they called join_call.
       callWith = 'link:' + msg.callId;
       callMode = 'link';   // invite-link path — tells initWebRTC to route by callId
+      _setCallPrivacy('ocp');
 
       document.getElementById('call-status-detail').textContent = 'They opened the link! Connecting...';
       document.getElementById('caller-name-display').textContent = 'Connecting...';
@@ -6518,6 +6540,7 @@ async function onMessage(msg) {
       LOG.relay('Waiting for relay to dial C and C to answer...');
       callId   = msg.callId || callId;
       callMode = 'relay';
+      _setCallPrivacy('phone');
 
       const hint = document.getElementById('dial-hint');
       if (hint) {
@@ -6560,6 +6583,7 @@ async function onMessage(msg) {
     }
 
     case 'relay_connected': {
+      _setCallPrivacy('phone');
       clearTimeout(relayTimeout);
       relayTimeout = null;
 
@@ -8137,7 +8161,7 @@ async function callWithOcp(ocp, name, withVideo = false) {
   _callEnding = false;
   callWith = ocp;
   isVideoCall = withVideo;
-  showCallingScreen(name || ocp.slice(4, 20));
+  showCallingScreen(name || ocp.slice(4, 20), 'ocp');
   setConnectionStatus('routing');
   await initRatchetSession(ocp);
   const msg = { type: 'call', to: ocp };
@@ -10372,7 +10396,7 @@ function _guestExtra() {
 }
 
 function _showGuestIncoming(msg) {
-  showIncomingOverlay(msg.fromName || 'Guest', 'Guest caller');
+  showIncomingOverlay(msg.fromName || 'Guest', 'Guest caller', 'ocp');
   const box = _guestExtra();
   document.getElementById('inc-guest-reason').textContent = msg.reason ? 'Reason: ' + msg.reason : '';
   box.style.display = 'block';
@@ -10651,7 +10675,7 @@ function hideHome() {
 
 // ── Android app (chip and menu entry) ───────────────────────
 // APP_INFO is a copy of /app/version.json: node scripts/sync-app-info.js
-const APP_INFO = {"available":false,"versionCode":1,"versionName":"1.0.0","url":"","sha256":"","sizeBytes":0};
+const APP_INFO = {"available":false,"versionCode":1,"versionName":"1.0.0","url":"","sha256":"","sizeBytes":0,"minAndroid":""};
 
 // The download is offered only for a published release in our own repository.
 function _androidState(info) {
@@ -11079,7 +11103,8 @@ function _guestPresenceNumber() {
 }
 
 // ── overlay helpers ────────────────────────────────────────
-function showIncomingOverlay(name, number) {
+function showIncomingOverlay(name, number, kind) {
+  _setCallPrivacy(kind);
   document.getElementById('inc-name').textContent   = name   || 'Unknown';
   document.getElementById('inc-num').textContent    = number || '+1...';
   document.getElementById('inc-avatar').textContent = (name  || '?')[0].toUpperCase();

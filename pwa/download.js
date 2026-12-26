@@ -4,6 +4,7 @@
   function $(id) { return document.getElementById(id); }
   var st = $('dl-status');
   fetch('/app/version.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
+    if (v && v.minAndroid) { $('dl-min-v').textContent = v.minAndroid; $('dl-min').hidden = false; }
     var url = String((v && v.url) || '');
     if (!v || v.available !== true || url.indexOf('https://github.com/Rj8005/') !== 0) {
       st.textContent = 'Coming soon. The Android app is not published yet.';
