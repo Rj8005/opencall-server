@@ -884,6 +884,15 @@ input::placeholder { color: var(--text-muted); }
   background:var(--ui-surface); border:1px solid var(--ui-border); border-radius:var(--r-2); color:var(--ui-text); cursor:pointer; font-family:var(--font-body); }
 .home-card strong { display:block; font-size:var(--fs-4); }
 .home-card span { display:block; font-size:var(--fs-1); color:var(--ui-text-muted); margin-top:var(--sp-1); }
+/* screens opened from a home card */
+.nav-back { display:inline-flex; align-items:center; justify-content:center; flex:none; width:44px; height:44px; padding:0;
+  background:none; border:1px solid var(--ui-border); border-radius:var(--r-1); color:var(--ui-text); cursor:pointer; }
+.nav-back[hidden] { display:none; }
+#onb-gate .nav-back { position:absolute; top:calc(12px + var(--safe-top)); left:12px; }
+#screen-dialer.home-on.home-sub #home-screen > :not(.home-view),
+#screen-dialer.home-on.home-sub #home-signin { display:none; }
+.home-view[hidden] { display:none; }
+.home-view h2 { font-family:var(--font-brand); font-size:var(--fs-4); margin:var(--sp-5) 0 var(--sp-4); color:var(--ui-text); }
 .home-panel { margin:0 0 var(--sp-3); padding:var(--sp-4); border:1px solid var(--ui-divider); border-radius:var(--r-2); }
 .home-panel p { margin:0 0 var(--sp-2); font-size:var(--fs-2); word-break:break-word; }
 .home-trust { text-align:center; font-size:var(--fs-1); color:var(--ui-text-muted); margin:var(--sp-5) 0; }
@@ -1038,6 +1047,7 @@ if (APP_EMBED) {
 
     <header class="app-header">
       <div class="logo-lockup">
+        <button type="button" id="nav-back" class="nav-back" aria-label="Back to home" onclick="goBackHome()" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>
         <div class="logo-svg-wrap">
           <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" focusable="false">
             <circle cx="9" cy="9" r="7" fill="none" stroke="rgba(124,192,255,0.35)" stroke-width="1"/>
@@ -1081,17 +1091,23 @@ if (APP_EMBED) {
         <strong>Create a call link</strong>
         <span>Share it so people can call you from a browser.</span>
       </button>
-      <div id="home-link-panel" class="home-panel" role="status" aria-live="polite" hidden></div>
+      <div id="home-view-link" class="home-view" hidden>
+        <h2>Create a call link</h2>
+        <div id="home-link-panel" class="home-panel" role="status" aria-live="polite" hidden></div>
+      </div>
       <button type="button" class="home-card" id="home-card-ocp" onclick="homeShowOcp()">
         <strong>Call an OpenCall ID</strong>
         <span>Free call to an ocp: address or @handle.</span>
       </button>
+      <div id="home-view-ocp" class="home-view" hidden>
+      <h2>Call an OpenCall ID</h2>
       <div id="home-ocp-panel" class="home-panel" hidden>
         <label class="sr-only" for="home-ocp-input">ocp: address or @handle</label>
         <input type="text" id="home-ocp-input" class="handle-inp" placeholder="@handle or ocp:…" autocomplete="off" autocapitalize="none" spellcheck="false"
                onkeydown="if(event.key==='Enter'){event.preventDefault();homeCallOcp()}">
         <button type="button" class="handle-btn" onclick="homeCallOcp()">Call</button>
         <p id="home-ocp-msg" role="alert"></p>
+      </div>
       </div>
       <p class="home-trust">Private by default · Free between OpenCall users</p>
 
@@ -10385,7 +10401,7 @@ function _fmtWhen(ts) {
   catch (e) { return ''; }
 }
 
-async function openCallLink() {
+async function openCallLink(fromHome) {
   if (_needsOnboarding()) return _showOnboardingGate();
   if (!_linkEnrolled()) {
     toast('Set up a username and password to get a call link');
@@ -10394,13 +10410,18 @@ async function openCallLink() {
   const identity = myIdentity || await loadIdentity();
   const shell = _onbShell('Call link');
   const wrap = shell.wrap;
+  const close = () => { shell.close(); if (fromHome === true) goBackHome(); };
+  if (fromHome === true) {
+    const back = _onbButton(shell.ovl, '←', '', () => goBackHome());
+    back.className = 'nav-back'; back.setAttribute('aria-label', 'Back to home');
+  }
   const status = _onbText(wrap, 'Loading…');
 
   let data;
   try { data = await _linkInbox(identity); }
   catch (e) {
     status.textContent = e && e.status === 401 ? 'Could not verify your identity.' : 'Could not load your call link. Check your connection.';
-    _onbButton(wrap, 'Close', _ONB.BTN2, shell.close);
+    _onbButton(wrap, 'Close', _ONB.BTN2, close);
     return;
   }
   status.remove();
@@ -10560,7 +10581,7 @@ async function openCallLink() {
   secEmb.appendChild(ta);
   _onbButton(secEmb, 'Copy snippet', _LK.SM + 'margin-top:8px;', () => _copyText(snippet, 'Snippet copied'));
 
-  _onbButton(wrap, 'Close', _ONB.BTN2, shell.close);
+  _onbButton(wrap, 'Close', _ONB.BTN2, close);
   _setLinkBadge(0 + data.callbacks.filter(c => !c.read).length + data.missed.filter(m => !m.read).length);
 }
 
@@ -10571,10 +10592,13 @@ function showHome() {
   const screen = document.getElementById('screen-dialer');
   const home = document.getElementById('home-screen');
   if (!screen || !home) return;
+  _homeSub = null;
+  _closeViews();
   screen.classList.add('home-on');
   screen.classList.toggle('signed-in', !_isGuest());
   home.hidden = false;
   _scheduleHero();
+  _syncNav();
 }
 
 function hideHome() {
@@ -10582,7 +10606,86 @@ function hideHome() {
   const home = document.getElementById('home-screen');
   if (screen) screen.classList.remove('home-on');
   if (home) home.hidden = true;
+  _closeViews();
   _stopHero();
+}
+
+// ── home: back navigation ───────────────────────────────────
+// One extra history entry exists only while a screen opened from a home card is
+// up, or a call is ringing or active. Leaving consumes it, so the next back
+// leaves the site as it always did.
+var _homeSub = null;   // 'dialer' | 'link' | 'ocp' | 'link-full'
+var _navPushed = false, _navIgnorePop = false;
+
+function _inCall() {
+  return ['overlay-active-call', 'overlay-incoming-call'].some(id => document.getElementById(id)?.style.display === 'block')
+    || !!document.querySelector('.ff-sheet');   // free invite waiting for an answer
+}
+
+function _renderBack() {
+  const b = document.getElementById('nav-back');
+  if (b) b.hidden = APP_EMBED || !_homeSub || _inCall();
+}
+
+function _syncNav() {
+  _renderBack();
+  if (APP_EMBED || _navIgnorePop) return;   // a back() of ours is still in flight
+  const want = !!_homeSub || _inCall();
+  if (want && !_navPushed) { history.pushState({ ocpNav: 1 }, ''); _navPushed = true; }
+  else if (!want && _navPushed) { _navPushed = false; _navIgnorePop = true; history.back(); }
+}
+// Overlays are swapped one after the other (ringing -> active): look afterwards.
+function _navSyncSoon() { queueMicrotask(_syncNav); }
+
+function _onPopState(e) {
+  if (APP_EMBED) return;
+  if (_navIgnorePop) { _navIgnorePop = false; return _syncNav(); }
+  if (!_navPushed) {   // "forward" onto an old entry of ours: step back off it
+    if (e.state && e.state.ocpNav) { _navIgnorePop = true; history.back(); }
+    return;
+  }
+  if (location.hash === '#dialer-main') return;   // the skip link, not a back
+  _navPushed = false;
+  if (_inCall()) return _syncNav();   // never let back touch a call
+  if (_homeSub) _returnHome();
+}
+
+function _closeViews() {
+  document.getElementById('screen-dialer')?.classList.remove('home-sub');
+  for (const id of ['home-view-link', 'home-view-ocp']) {
+    const v = document.getElementById(id);
+    if (v) v.hidden = true;
+  }
+}
+
+function _enterSub(kind) {
+  _homeSub = kind;
+  if (kind === 'link' || kind === 'ocp') {
+    document.getElementById('screen-dialer').classList.add('home-sub');
+    document.getElementById('home-view-' + kind).hidden = false;
+    _stopHero();
+  }
+  _syncNav();
+}
+
+// Typed input is left alone, so it is still there next time.
+function _returnHome() {
+  window.closeProfileSheet?.();
+  if (document.getElementById('signin-sheet')?.open) closeSignInSheet(false);
+  if (_homeSub === 'link-full') document.getElementById('onb-gate')?.remove();
+  showHome();
+}
+
+function goBackHome() {
+  if (_inCall()) return;
+  if (_navPushed) history.back(); else _returnHome();
+}
+
+function _onBackKey(e) {
+  if (e.key !== 'Escape' || !_homeSub || _inCall()) return;
+  if (document.querySelector('dialog[open]')) return;   // Escape closes the dialog first
+  e.preventDefault();
+  goBackHome();
 }
 
 // ── home: 3D backdrop loader ────────────────────────────────
@@ -10655,6 +10758,7 @@ function _stopHero() {
 // The dialer as it always was; the sign-in sheet still comes from doCall().
 function homePhone() {
   hideHome();
+  _enterSub('dialer');
   document.getElementById('dialer-main')?.focus();
 }
 
@@ -10713,9 +10817,11 @@ async function _guestCallLink() {
 }
 
 async function homeCreateLink() {
-  if (!_isGuest()) return openCallLink();
+  if (!_isGuest()) { _enterSub('link-full'); return openCallLink(true); }
   const panel = document.getElementById('home-link-panel');
-  if (!panel || panel.busy) return;
+  if (!panel) return;
+  _enterSub('link');
+  if (panel.busy) return;
   panel.busy = true;
   panel.hidden = false;
   panel.textContent = '';
@@ -10749,6 +10855,7 @@ function _homeOcpMsg(text) {
 }
 
 function homeShowOcp() {
+  _enterSub('ocp');
   const panel = document.getElementById('home-ocp-panel');
   if (panel) panel.hidden = false;
   document.getElementById('home-ocp-input')?.focus();
@@ -10909,17 +11016,21 @@ function showIncomingOverlay(name, number) {
   document.getElementById('inc-num').textContent    = number || '+1...';
   document.getElementById('inc-avatar').textContent = (name  || '?')[0].toUpperCase();
   document.getElementById('overlay-incoming-call').style.display = 'block';
+  _syncNav();
 }
 function hideIncomingOverlay() {
   document.getElementById('overlay-incoming-call').style.display = 'none';
+  _navSyncSoon();
   const gx = document.getElementById('inc-guest-extra');
   if (gx) gx.style.display = 'none';
 }
 function showActiveCallOverlay() {
   document.getElementById('overlay-active-call').style.display = 'block';
+  _syncNav();
 }
 function hideActiveCallOverlay() {
   document.getElementById('overlay-active-call').style.display = 'none';
+  _navSyncSoon();
 }
 
 document.getElementById('btn-decline-inc')?.addEventListener('click', doDecline);
@@ -10980,6 +11091,13 @@ document.getElementById('input-number')?.addEventListener('blur', function() {
     this.style.borderColor = '';
     document.getElementById('number-hint')?.remove();
   }
+});
+
+window.addEventListener('popstate', _onPopState);
+document.addEventListener('keydown', _onBackKey);
+// A second quick swipe can get past the history guard; ask before leaving a call.
+window.addEventListener('beforeunload', e => {
+  if (!APP_EMBED && _inCall()) { e.preventDefault(); e.returnValue = ''; }
 });
 
 initFlow();
@@ -12157,7 +12275,7 @@ loadThreadsStore();
 
   function closeSheet() {
     clearInterval(tick); clearTimeout(fallback);
-    if (ovl) { ovl.remove(); ovl = null; }
+    if (ovl) { ovl.remove(); ovl = null; _navSyncSoon(); }
   }
   function openSheet(titleText) {
     closeSheet();
@@ -12167,6 +12285,7 @@ loadThreadsStore();
     var h = el('h2', titleText); h.id = 'ff-sheet-title';
     wrap.appendChild(h); ovl.appendChild(wrap);
     document.body.appendChild(ovl);
+    _syncNav();
     return wrap;
   }
   function focusFirst() { var b = ovl && ovl.querySelector('button'); if (b) b.focus(); }
