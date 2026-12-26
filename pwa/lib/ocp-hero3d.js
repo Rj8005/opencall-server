@@ -6,7 +6,7 @@
    stop()                         -> frees everything and removes the canvas
 
    It is decoration: every failure ends in "no canvas", silently. */
-import * as THREE from './three/three.module.js';
+import * as THREE from './three/three.hero.min.js';
 
 const FRAME_MS = 1000 / 30;
 const MAX_DPR = 1.5;
@@ -155,6 +155,7 @@ export function start(host, opts) {
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.position.z = w < h ? 11 : 9;          // keep the phone inside a narrow screen
+      scene.position.y = w < h ? 1.9 : 0.8;        // above the cards, behind the headline
       camera.updateProjectionMatrix();
     };
     const listen = (target, type, fn) => { target.addEventListener(type, fn); s.listeners.push([target, type, fn]); };

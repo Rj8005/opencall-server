@@ -207,3 +207,8 @@ test('H14: the cache version is bumped and the 3D files are never precached', ()
   assert.match(sw, /const CACHE = 'ocp-v56';/);
   assert.doesNotMatch(/const ASSETS = \[[^\]]*\]/.exec(sw)[0], /hero3d|three/);
 });
+
+test('H15: the vendored bundle exports every THREE name the scene uses', async () => {
+  const lib = await import(require('url').pathToFileURL(path.join(pwa, 'lib/three/three.hero.min.js')).href);
+  for (const [, name] of HERO.matchAll(/THREE\.(\w+)/g)) assert.strictEqual(typeof lib[name], 'function', name);
+});
