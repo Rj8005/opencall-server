@@ -899,6 +899,10 @@ input::placeholder { color: var(--text-muted); }
 .home-box p { margin:var(--sp-3) 0 0; }
 .home-foot { display:flex; justify-content:center; gap:var(--sp-5); margin:var(--sp-5) 0 0; }
 .home-foot a { color:var(--ui-info); font-size:var(--fs-2); min-height:44px; display:inline-flex; align-items:center; }
+/* 3D backdrop (lib/ocp-hero3d.js): behind .app-container (z-index 1), dimmed for contrast. */
+.ocp-hero3d { position:fixed; inset:0; z-index:0; pointer-events:none; }
+.ocp-hero3d canvas { display:block; width:100%; height:100%; }
+.ocp-hero3d-shade { position:absolute; inset:0; background:linear-gradient(180deg, rgba(6,10,16,.74), rgba(6,10,16,.84) 45%, rgba(6,10,16,.9)); }
 
 /* ── app-embed mode ──────────────────────────────────────────────
    Set by the tiny inline script at the top of <body> when the page is
