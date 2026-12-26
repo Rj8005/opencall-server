@@ -882,7 +882,8 @@ input::placeholder { color: var(--text-muted); }
 #screen-dialer.home-on:not(.signed-in) #home-signin { display:inline-block; }
 /* The band is left clear for the 3D handset. Every block of text has its own
    backing, so contrast never depends on what a frame draws behind it. */
-#home-band { height:clamp(150px, 24vh, 210px); }
+#home-band { height:0; }
+#screen-dialer.has-3d #home-band { height:clamp(150px, 24vh, 210px); }
 #screen-dialer.home-on .app-header { background:rgba(6,10,16,.8); border-radius:var(--r-2); padding-left:var(--sp-2); padding-right:var(--sp-2); }
 .home-subline { margin:0 0 var(--sp-3); text-align:center; font-family:var(--font-body); font-size:var(--fs-3); color:var(--ui-text);
   background:rgba(6,10,16,.68); border-radius:var(--r-2); padding:var(--sp-1) var(--sp-2); }
@@ -920,6 +921,22 @@ input::placeholder { color: var(--text-muted); }
 .app-chip-btn { flex:none; display:inline-flex; align-items:center; min-height:40px; padding:0 12px; border-radius:999px;
   background:var(--ui-accent); color:var(--ui-accent-ink); font-size:12px; font-weight:700; text-decoration:none; }
 .app-chip [hidden] { display:none; }
+/* Narrow phones: one-row header, so the Call button needs no scroll. */
+@media (max-width: 380px) {
+  #screen-dialer:not(.home-on) .app-header { flex-wrap:nowrap; gap:var(--sp-2); min-height:0; padding-top:var(--sp-2); padding-bottom:var(--sp-1); }
+  #screen-dialer:not(.home-on) .hdr-actions { flex-wrap:nowrap; flex-shrink:1; min-width:0; gap:6px; }
+  #screen-dialer:not(.home-on) .logo-name { display:none; }
+  #screen-dialer:not(.home-on) .nav-back:not([hidden]) ~ .logo-svg-wrap { display:none; }
+  #screen-dialer:not(.home-on) .hdr-chip { padding:0 8px; font-size:12px; }
+  #screen-dialer:not(.home-on) .status-pill { padding:0 8px; font-size:12px; }
+}
+/* Short as well as narrow (360x640): a slimmer number display and keypad; keys stay above 44px. */
+@media (max-width: 380px) and (max-height: 700px) {
+  #screen-dialer .dial-display { min-height:0; padding:var(--sp-1) var(--sp-3); margin-bottom:var(--sp-2); }
+  #screen-dialer .dial-number { min-height:40px; }
+  #screen-dialer .keypad { gap:var(--sp-2); margin-bottom:var(--sp-2); }
+  #screen-dialer .key { min-height:54px; padding:var(--sp-1) 0; }
+}
 .home-trust { text-align:center; font-size:var(--fs-1); color:var(--ui-text-muted); margin:var(--sp-5) 0; }
 .home-sec { margin:var(--sp-6) 0 0; font-family:var(--font-body); }
 .home-sec h2 { font-size:var(--fs-4); margin:0 0 var(--sp-3); color:var(--ui-text); }
@@ -10803,7 +10820,11 @@ function _hasWebGL() {
   } catch (e) { return false; }
 }
 
-function _heroEnv() {
+// Room for the handset. Reserved before first paint when the rules allow the
+// scene (WebGL not yet probed), so nothing jumps in the normal case.
+function _setBand(on) { document.getElementById('screen-dialer')?.classList?.toggle('has-3d', on); }
+
+function _heroEnv(assumeWebGL) {
   const home = document.getElementById('home-screen');
   return {
     appEmbed: APP_EMBED,
@@ -10812,7 +10833,7 @@ function _heroEnv() {
     deviceMemory: navigator.deviceMemory,
     cores: navigator.hardwareConcurrency,
     reducedMotion: !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
-    get webgl() { return _hasWebGL(); }
+    get webgl() { return assumeWebGL === true || _hasWebGL(); }
   };
 }
 
@@ -10823,19 +10844,22 @@ async function _loadHero(gen) {
     if (gen !== _heroGen) return;
     const env = _heroEnv();
     const mode = shouldLoad3D(env);
-    if (!mode) return;
+    if (!mode) return _setBand(false);
     const mod = await _importHero();
     if (gen !== _heroGen) return;   // left the home screen while it was loading
     _heroModule = mod;
-    mod.start(document.getElementById('screen-dialer'), {
+    const drawn = mod.start(document.getElementById('screen-dialer'), {
       still: mode === 'still',
-      lowEnd: env.deviceMemory <= 4 || env.cores <= 4
+      lowEnd: env.deviceMemory <= 4 || env.cores <= 4,
+      onLost: () => _setBand(false)
     });
-  } catch (e) { /* the CSS background stays */ }
+    if (!drawn) _setBand(false);
+  } catch (e) { _setBand(false); /* the CSS background stays */ }
 }
 
 function _scheduleHero() {
   const gen = ++_heroGen;
+  _setBand(!!shouldLoad3D(_heroEnv(true)));
   requestAnimationFrame(() => {
     if (window.requestIdleCallback) window.requestIdleCallback(() => _loadHero(gen), { timeout: 2000 });
     else setTimeout(() => _loadHero(gen), 200);

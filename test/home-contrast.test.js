@@ -30,6 +30,6 @@ test('H18: worst-case contrast behind the header, headline and body text', () =>
 
 test('H18: a band is reserved above the headline and the canvas never takes taps', () => {
   assert.ok(SRC.indexOf('<div id="home-band"') < SRC.indexOf('<h1 id="home-title">'));
-  assert.match(SRC, /#home-band \{ height:clamp\(150px, 24vh, 210px\); \}/);
+  assert.match(SRC, /#screen-dialer\.has-3d #home-band \{ height:clamp\(150px, 24vh, 210px\); \}/);
   assert.match(SRC, /\.ocp-hero3d \{[^}]*pointer-events:none;/);
 });

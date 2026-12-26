@@ -53,24 +53,25 @@ function loader(opts) {
   opts = opts || {};
   const log = { imports: 0, starts: [], stops: 0, errors: 0, probes: 0 };
   const home = { hidden: false };
+  const dialer = { classList: { toggle: (c, on) => { log.band = on; } } };
   const ctx = vm.createContext({
     APP_EMBED: !!opts.app,
     console: { error: () => log.errors++, warn: () => log.errors++, log() {} },
     navigator: opts.navigator || { deviceMemory: 8, hardwareConcurrency: 8 },
     window: {}, requestAnimationFrame: f => f(), setTimeout: f => f(),
     document: {
-      getElementById: id => (id === 'home-screen' ? home : {}),
+      getElementById: id => (id === 'home-screen' ? home : id === 'screen-dialer' ? dialer : {}),
       createElement: () => ({ getContext: () => { log.probes++; return opts.noWebGL ? null : { getExtension: () => null }; } })
     }
   });
   vm.runInContext('var _heroGen = 0, _heroModule = null;', ctx);
-  for (const fn of ['shouldLoad3D', '_hasWebGL', '_heroEnv', '_loadHero', '_scheduleHero', '_stopHero']) {
+  for (const fn of ['shouldLoad3D', '_setBand', '_hasWebGL', '_heroEnv', '_loadHero', '_scheduleHero', '_stopHero']) {
     vm.runInContext(extractFunction(fn), ctx);
   }
   ctx._importHero = async () => {
     log.imports++;
     if (opts.importFails) throw new Error('offline');
-    return { start: (host, o) => log.starts.push(o), stop: () => log.stops++ };
+    return { start: (host, o) => { log.starts.push(o); return opts.drawn !== false; }, stop: () => log.stops++ };
   };
   const run = async code => { vm.runInContext(code, ctx); await new Promise(r => setImmediate(r)); };
   return { log, home, run };
@@ -80,7 +81,11 @@ test('H14: the module is imported only after a frame and idle time, then started
   const l = loader();
   await l.run('_scheduleHero()');
   assert.strictEqual(l.log.imports, 1);
-  assert.deepStrictEqual({ ...l.log.starts[0] }, { still: false, lowEnd: false });
+  const { onLost, ...first } = l.log.starts[0];
+  assert.deepStrictEqual(first, { still: false, lowEnd: false });
+  assert.strictEqual(l.log.band, true);
+  onLost();
+  assert.strictEqual(l.log.band, false, 'a lost context collapses the band');
   assert.match(extractFunction('_scheduleHero'), /requestAnimationFrame[\s\S]*requestIdleCallback\([\s\S]*timeout/);
 });
 
@@ -124,6 +129,15 @@ test('H14: reduced motion asks for a still frame', async () => {
   const l = loader();
   await l.run('window.matchMedia = () => ({ matches: true }); _scheduleHero()');
   assert.strictEqual(l.log.starts[0].still, true);
+});
+
+test('H24: the band collapses whenever the scene is skipped, fails or cannot draw', async () => {
+  for (const opts of [{ noWebGL: true }, { importFails: true }, { drawn: false }, { navigator: { connection: { saveData: true } } }]) {
+    const l = loader(opts);
+    await l.run('_scheduleHero()');
+    assert.strictEqual(l.log.band, false, JSON.stringify(opts));
+  }
+  assert.match(SRC, /#home-band \{ height:0; \}/);
 });
 
 // ── the module itself, against a stand-in THREE ─────────────
@@ -204,7 +218,7 @@ test('H14: no WebGL, or a renderer that throws, returns false with nothing left 
 // ── service worker ──────────────────────────────────────────
 test('H14: the cache version is bumped and the 3D files are never precached', () => {
   const sw = fs.readFileSync(path.join(pwa, 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE = 'ocp-v57';/);
+  assert.match(sw, /const CACHE = 'ocp-v58';/);
   assert.doesNotMatch(/const ASSETS = \[[^\]]*\]/.exec(sw)[0], /hero3d|three/);
 });
 

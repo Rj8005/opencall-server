@@ -217,6 +217,11 @@ test('H7/H14: the only things the home screen loads are the local 3D files', () 
   }
 });
 
+test('H24: narrow phones get a one-row header and a compact dialer', () => {
+  assert.match(SRC, /@media \(max-width: 380px\) \{\s*#screen-dialer:not\(\.home-on\) \.app-header \{ flex-wrap:nowrap;/);
+  assert.match(SRC, /@media \(max-width: 380px\) and \(max-height: 700px\)[\s\S]*?\.key \{ min-height:54px;/);
+});
+
 // ── H5 ──────────────────────────────────────────────────────
 test('H5: the flag holds only "1", and placing a call sets it and leaves the home screen', () => {
   const s = sandbox(['_hasActed', '_markFirstAction', 'showHome', 'hideHome', '_isGuest', 'showCallingScreen'], {

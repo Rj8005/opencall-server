@@ -180,7 +180,8 @@ export function start(host, opts) {
     resize();
     draw(0);
 
-    listen(canvas, 'webglcontextlost', () => stop());
+    const gone = () => { stop(); if (opts.onLost) opts.onLost(); };
+    listen(canvas, 'webglcontextlost', gone);
     listen(window, 'resize', () => { resize(); if (opts.still) draw(0); });
     if (opts.still) return true;
 
@@ -190,7 +191,7 @@ export function start(host, opts) {
       if (last && now - last < FRAME_MS - 2) return;
       const dt = last ? Math.min((now - last) / 1000, 0.1) : 0;
       last = now;
-      try { draw(dt); } catch (e) { stop(); }
+      try { draw(dt); } catch (e) { gone(); }
     };
     listen(window, 'pointermove', e => {
       aim.x = (e.clientX / (window.innerWidth || 1) - 0.5) * 1.2;
