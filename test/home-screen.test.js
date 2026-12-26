@@ -84,3 +84,14 @@ test('H1: cancelling the sign-in sheet keeps the home screen; success leaves it'
   await s.run('homeSignIn()');
   assert.ok(!homeOn(s));
 });
+
+// ── H2 ──────────────────────────────────────────────────────
+test('H2: the phone card opens the dialer and asks for nothing', () => {
+  const s = sandbox(['showHome', 'hideHome', '_isGuest', 'homePhone'], {
+    openSignInSheet: () => { throw new Error('the sheet belongs to the PSTN dial, not the card'); }
+  });
+  s.run('showHome(); homePhone()');
+  assert.ok(!homeOn(s));
+  assert.match(SRC, /id="home-card-phone" onclick="homePhone\(\)"/);
+  assert.match(extractFunction('doCall'), /if \(!APP_EMBED && _isGuest\(\)\) \{[\s\S]*openSignInSheet\('Create a free account to call phone numbers'\)/);
+});

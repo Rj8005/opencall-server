@@ -1054,7 +1054,7 @@ if (APP_EMBED) {
     <main id="dialer-main" tabindex="-1">
     <section id="home-screen" aria-labelledby="home-title" hidden>
       <h1 id="home-title">Call anyone. No account needed.</h1>
-      <button type="button" class="home-card" id="home-card-phone">
+      <button type="button" class="home-card" id="home-card-phone" onclick="homePhone()">
         <strong>Call a phone number</strong>
         <span>Paid call. You are asked to sign in only when you dial.</span>
       </button>
@@ -10510,6 +10510,12 @@ function hideHome() {
   const home = document.getElementById('home-screen');
   if (screen) screen.classList.remove('home-on');
   if (home) home.hidden = true;
+}
+
+// The dialer as it always was; the sign-in sheet still comes from doCall().
+function homePhone() {
+  hideHome();
+  document.getElementById('dialer-main')?.focus();
 }
 
 // Cancel leaves the home screen exactly as it was; success goes to the dialer.
